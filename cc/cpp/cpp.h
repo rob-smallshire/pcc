@@ -158,8 +158,7 @@ struct includ {
 	const usch *fname;	/* current fn, changed if #line found */
 	const usch *orgfn;	/* current fn, not changed */
 	int lineno;
-	int opend, oinp;
-	usch *opbeg;
+	usch *opbeg, *opend, *oinp;
 	int maxend;
 	int idx;
 	void *incs;

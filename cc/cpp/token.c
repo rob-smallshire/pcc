@@ -1007,8 +1007,8 @@ pushfile(FILE *ifp, const usch *file, int idx, void *incs)
 	ic->rdp = rdp;
 	ic->orgfn = ic->fname = file;
 
-	ic->opend = pend - pbeg;
-	ic->oinp = inp - pbeg;
+	ic->opend = pend;
+	ic->oinp = inp;
 	ic->opbeg = pbeg;
 
 	pend = inp = pbeg = xmalloc(ic->maxend = 5);
@@ -1030,8 +1030,8 @@ pushfile(FILE *ifp, const usch *file, int idx, void *incs)
 	inclevel--;
 	free(pbeg);
 	pbeg = ic->opbeg;
-	pend = pbeg + ic->opend;
-	inp = pbeg + ic->oinp;
+	pend = ic->opend;
+	inp = ic->oinp;
 
 	tempclose(rdp);
 }

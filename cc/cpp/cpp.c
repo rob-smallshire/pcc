@@ -2581,8 +2581,9 @@ lookup(const usch *key, int enterf)
 	len = k - key;
 
 	for (sp = symhsh[hsh]; sp; sp = sp->next)
-		if (*sp->namep == *key && sp->namep[len] == 0 &&
-		    strncmp((char *)sp->namep, (char *)key, len) == 0)
+		if (*sp->namep == *key &&
+		    strncmp((char *)sp->namep, (char *)key, len) == 0 &&
+		    sp->namep[len] == 0)
 			break;
 	if (enterf == FIND) {
 		if (sp && sp->macoff)
