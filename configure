@@ -3171,6 +3171,14 @@ case "$target_os" in
         esac
         ;;
 
+    panos*)
+	targos=panos
+	abi=aof
+	case "$target_cpu" in
+	    ns32k) targmach=ns32k ;;
+	esac
+	;;
+
     windows*|pe*)
 	target_alias=i386-pe
 	targos=win32
