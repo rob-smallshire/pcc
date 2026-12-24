@@ -1624,7 +1624,8 @@ tymatch(P1ND *p)
 	} else {
 		t = tl > tr ? tl : tr; /* MAX */
 		/* This depends on ctype() called early */
-		if (o != COLON && t < INT)
+		if (t < INT && !(o == COLON &&
+		    l->n_type == BOOL && r->n_type == BOOL))
 			t = INT;
 		if (tl != t) p->n_left = makety(p->n_left, mkqtyp(t));
 		if (tr != t) p->n_right = makety(p->n_right, mkqtyp(t));
