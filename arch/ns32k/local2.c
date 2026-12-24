@@ -33,8 +33,6 @@
  * most upper case letters are special in the instruction templates.
  */
 
-static int stkpos;	/* offset below FP of the area for returned structs */
-
 char *rnames[] = {
 	"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7",
 	"r0r1", "r2r3", "r4r5", "r6r7",
@@ -189,6 +187,12 @@ strsize(NODE *p)
 }
 
 /*
+ * Offset below FP of the space for the struct that a call returns.
+ * The alignment is not needed, so fixcalls() puts this in its place.
+ */
+#define strbuf(p)	attr_find((p)->n_ap, ATTR_P2STRUCT)->iarg(1)
+
+/*
  * Compare two 64-bit numbers and branch.
  */
 static void
@@ -339,18 +343,17 @@ zzzcode(NODE *p, int c)
 		break;
 
 	case 'P': /* tell where to put a returned struct */
-		printf("	addr %d(fp),tos\n", -stkpos);
+		printf("	addr %d(fp),tos\n", -strbuf(p));
+		break;
+
+	case 'F': /* address of the returned struct */
+		printf("	addr %d(fp),", -strbuf(p));
+		expand(p, 0, "A1\n");
 		break;
 
 	case 'Q': /* struct assignment; the source is in r1 */
 		expand(p, 0, "	addr AL,r2\n");
 		blkcopy(strsize(p));
-		break;
-
-	case 'S': /* struct argument; the source is in r1 */
-		sz = strsize(p);
-		printf("	adjspd %d\n	sprd sp,r2\n", (sz + 3) & ~3);
-		blkcopy(sz);
 		break;
 
 	case 'U': /* unsigned to floating point */
@@ -564,14 +567,18 @@ static void
 fixcalls(NODE *p, void *arg)
 {
 	TWORD t = p->n_type, lt;
-	int sz;
 
 	switch (p->n_op) {
 	case STCALL:
 	case USTCALL:
-		sz = ((strsize(p) + 3) & ~3) + p2autooff;
-		if (sz > stkpos)
-			stkpos = sz;
+		/*
+		 * Each call has its own space: the address may be passed on
+		 * to another function, together with that of another struct.
+		 */
+		p2autooff += (strsize(p) + 3) & ~3;
+		if (p2autooff > p2maxautooff)
+			p2maxautooff = p2autooff;
+		strbuf(p) = p2autooff;
 		break;
 
 	case DIV:
@@ -649,17 +656,12 @@ myreader(struct interpass *ipole)
 {
 	struct interpass *ip;
 
-	stkpos = p2autooff;
 	DLIST_FOREACH(ip, ipole, qelem) {
 		if (ip->type != IP_NODE)
 			continue;
 		walkf(ip->ip_node, fixcalls, 0);
 		fixaddrs(ip->ip_node, 0);
 	}
-	if (stkpos > p2autooff)
-		p2autooff = stkpos;
-	if (stkpos > p2maxautooff)
-		p2maxautooff = stkpos;
 	if (x2debug)
 		printip(ipole);
 }
@@ -720,11 +722,7 @@ gclass(TWORD t)
 static int
 argsiz(NODE *p)
 {
-	TWORD t = p->n_type;
-
-	if (t == STRTY || t == UNIONTY || p->n_op == STARG)
-		return (strsize(p) + 3) & ~3;
-	return szty(t) * 4;
+	return szty(p->n_type) * 4;
 }
 
 /*

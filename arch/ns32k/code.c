@@ -163,12 +163,6 @@ efcode(void)
 	regno(q) = R0;
 	q = buildtree(UMUL, q, NIL);
 	ecomp(buildtree(ASSIGN, p, q));
-
-	/* and return its address */
-	p = block(REG, NIL, NIL, INCREF(CHAR), 0, 0);
-	regno(p) = R0;
-	q = tempnode(sttemp, INCREF(CHAR), 0, 0);
-	ecomp(buildtree(ASSIGN, p, q));
 }
 
 /*
@@ -186,13 +180,16 @@ bfcode(struct symtab **s, int cnt)
 		off += SZPOINT(0);
 
 	/*
-	 * Every argument takes a number of whole words.  The common code
-	 * would pack small structs.
+	 * Every argument takes a number of whole words.  Acorn's C passes
+	 * the address of a struct, which the called function copies.
 	 */
 	for (i = 0; i < cnt; i++) {
 		s[i]->soffset = off;
-		off += (tsize(s[i]->stype, s[i]->sdf, s[i]->sap) +
-		    SZINT - 1) / SZINT * SZINT;
+		if (s[i]->stype == STRTY || s[i]->stype == UNIONTY)
+			off += SZPOINT(0);
+		else
+			off += (tsize(s[i]->stype, s[i]->sdf, s[i]->sap) +
+			    SZINT - 1) / SZINT * SZINT;
 	}
 
 	if (cftnsp->stype == STRTY+FTN || cftnsp->stype == UNIONTY+FTN) {
@@ -204,6 +201,22 @@ bfcode(struct symtab **s, int cnt)
 		p = block(UMUL, p, NIL, INCREF(CHAR), 0, 0);
 		sttemp = regno(n);
 		ecomp(buildtree(ASSIGN, n, p));
+	}
+
+	for (i = 0; i < cnt; i++) {
+		sp2 = s[i];
+		if (sp2->stype != STRTY && sp2->stype != UNIONTY)
+			continue;
+		p = block(REG, NIL, NIL, INCREF(INCREF(sp2->stype)),
+		    sp2->sdf, sp2->sap);
+		regno(p) = FPREG;
+		p = block(PLUS, p, bcon(sp2->soffset/SZCHAR),
+		    INCREF(INCREF(sp2->stype)), sp2->sdf, sp2->sap);
+		p = buildtree(UMUL, buildtree(UMUL, p, NIL), NIL);
+		sp2->sclass = AUTO;
+		sp2->soffset = NOOFFSET;
+		oalloc(sp2, &autooff);
+		ecomp(buildtree(ASSIGN, nametree(sp2), p));
 	}
 
 	if (xtemps == 0)
@@ -254,6 +267,21 @@ bjobcode(void)
 	asspace = "\t.blkb";
 }
 
+static NODE *
+funarg(NODE *p)
+{
+	if (p->n_op == STARG) {
+		/* already has the address below it */
+		p->n_op = FUNARG;
+		p->n_type = p->n_left->n_type;
+		p->n_df = p->n_left->n_df;
+		p->n_ap = p->n_left->n_ap;
+		return p;
+	}
+	p = intprom(p);
+	return block(FUNARG, p, NIL, p->n_type, p->n_df, p->n_ap);
+}
+
 /*
  * Called with a function call with arguments as argument.
  * This is done early in buildtree() and only done once.
@@ -264,22 +292,15 @@ funcode(NODE *p)
 {
 	NODE *r, *l;
 
-	/* Fix function call arguments: just add funarg */
-	for (r = p->n_right; r->n_op == CM; r = r->n_left) {
-		if (r->n_right->n_op != STARG) {
-			r->n_right = intprom(r->n_right);
-			r->n_right = block(FUNARG, r->n_right, NIL,
-			    r->n_right->n_type, r->n_right->n_df,
-			    r->n_right->n_ap);
-		}
-	}
-	if (r->n_op != STARG) {
-		l = talloc();
-		*l = *r;
-		r->n_op = FUNARG;
-		r->n_left = l;
-		r->n_left = intprom(r->n_left);
-		r->n_type = r->n_left->n_type;
+	/* Add FUNARG, also to structs, which are passed by address */
+	for (r = p->n_right; r->n_op == CM; r = r->n_left)
+		r->n_right = funarg(r->n_right);
+	if (r == p->n_right)
+		p->n_right = funarg(r);
+	else {
+		for (l = p->n_right; l->n_left != r; l = l->n_left)
+			;
+		l->n_left = funarg(r);
 	}
 	return p;
 }
