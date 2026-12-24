@@ -64,7 +64,7 @@ tempfile.o: $(srcdir)/tempfile.c
 	(cd ../ccom; make bltin.i)
 
 bltin.o: ../ccom/bltin.i
-	${AWK} -f mkbltin.awk ../ccom/bltin.i > bltin.c
+	${AWK} -f $(srcdir)/mkbltin.awk ../ccom/bltin.i > bltin.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c -o $@ bltin.c
 
 
