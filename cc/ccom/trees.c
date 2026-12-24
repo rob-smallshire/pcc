@@ -2774,6 +2774,8 @@ ecomp(P1ND *p)
 
 
 #ifdef PASS1
+#undef n_type
+#undef n_qual
 /* 
  * Print out full tree.
  * Nodes are already converted to pass2 style.
@@ -2816,6 +2818,9 @@ p2print(NODE *p)
 	if (ty == BITYPE)
 		p2print(p->n_right);
 }
+
+#define n_type ptype
+#define n_qual pqual
 
 /*
  * Print out the code trees for pass2.
