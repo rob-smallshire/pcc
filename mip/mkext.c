@@ -167,7 +167,13 @@ main(int argc, char *argv[])
 	int i, j, areg, breg, creg, dreg, mx, ereg, freg, greg;
 	char *bitary;
 	int bitsz, rval, nelem;
+	int longsz = sizeof(long);
 
+	/* -32: the compiler itself will run on a machine with 32-bit longs */
+	if (argc == 2 && strcmp(argv[1], "-32") == 0) {
+		longsz = 4;
+		argc = 1;
+	}
 	if (argc == 2) {
 		i = atoi(argv[1]);
 		printf("Entry %d:\n%s\n", i, table[i].cstring);
@@ -206,7 +212,7 @@ main(int argc, char *argv[])
 	mktables();
 
 	/* create efficient bitset sizes */
-	if (sizeof(long) == 8) { /* 64-bit arch */
+	if (longsz == 8) { /* 64-bit arch */
 		bitary = "long";
 		bitsz = 64;
 	} else {
