@@ -509,25 +509,25 @@ mainp2()
 			lineno = atoi(p);
 			break;
 		case '"':
-			ip = malloc(sizeof(struct interpass));
+			ip = tmpalloc(sizeof(struct interpass));
 			ip->type = IP_NODE;
 			ip->ip_node = rdnode(b);
 			pass2_compile(ip);
 			break;
 		case '^':
-			ip = malloc(sizeof(struct interpass));
+			ip = tmpalloc(sizeof(struct interpass));
 			ip->type = IP_DEFLAB;
 			ip->ip_lbl = atoi(p);
 			pass2_compile(ip);
 			break;
 		case '!': /* prolog */
-			ipp = malloc(sizeof(struct interpass_prolog));
+			ipp = tmpalloc(sizeof(struct interpass_prolog));
 			ip = (void *)ipp;
 			ip->type = IP_PROLOG;
 			sscanf(p, "%d %d %d %d %d %s", &ipp->ipp_type,
 			    &ipp->ipp_flags, &ip->ip_lbl, &ipp->ip_tmpnum,
 			    &ipp->ip_lblnum, nam);
-			ipp->ipp_name = xstrdup(nam);
+			ipp->ipp_name = tmpstrdup(nam);
 			ipp->ipp_autos = -1;
 			ipp->ip_labels = foo;
 #ifdef TARGET_IPP_MEMBERS
@@ -543,7 +543,7 @@ mainp2()
 			break;
 
 		case '%': /* epilog */
-			ipp = malloc(sizeof(struct interpass_prolog));
+			ipp = tmpalloc(sizeof(struct interpass_prolog));
 			ip = (void *)ipp;
 			ip->type = IP_EPILOG;
 			ipp->ipp_autos = rdint(&p);
@@ -556,7 +556,7 @@ mainp2()
 				int num, i;
 				p++;
 				num = rdint(&p) + 1;
-				ipp->ip_labels = tmpalloc(sizeof(int)*num);
+				ipp->ip_labels = tmpalloc(sizeof(int)*(num+1));
 				for (i = 0; i < num; i++)
 					ipp->ip_labels[i] = rdint(&p);
 				ipp->ip_labels[num] = 0;
@@ -575,11 +575,14 @@ mainp2()
 				comperr("bad epilog2 '%s' '%s'", p, inpbuf);
 #endif
 			pass2_compile((struct interpass *)ipp);
+			/* The function is written; nothing of it is needed */
+			DLIST_INIT(&p2env.ipole, qelem);
+			tmpfree();
 			break;
 		case '$': /* assembler */
 			if (*p) {
 				int sz = strlen(p);
-				ip = malloc(sizeof(struct interpass));
+				ip = tmpalloc(sizeof(struct interpass));
 				ip->type = IP_ASM;
 				ip->ip_asm = tmpalloc(sz+1);
                 		memcpy(ip->ip_asm, p, sz);
