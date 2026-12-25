@@ -370,6 +370,8 @@ defzero(struct symtab *sp)
 	int off;
 
 	off = (tsize(sp->stype, sp->sdf, sp->sap) + SZCHAR - 1) / SZCHAR;
+	if (sp->sclass == EXTERN)
+		sp->sclass = EXTDEF;	/* a tentative definition */
 	locctr(DATA, sp);
 	defloc(sp);
 	printf(PRTPREF "\t.blkb %d\n", off);

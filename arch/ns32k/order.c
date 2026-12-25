@@ -68,10 +68,12 @@ offstar(NODE *p, int shape)
 {
 	NODE *l, *r;
 
+#ifdef PCC_DEBUG
 	if (x2debug) {
 		printf("offstar(%p)\n", p);
 		fwalk(p, e2print, 0);
 	}
+#endif
 
 	if (isreg(p))
 		return; /* Is already OREG */
