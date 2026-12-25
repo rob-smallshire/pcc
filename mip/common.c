@@ -653,7 +653,9 @@ tprint(TWORD t, TWORD q)
  * next time a function is ended (via tmpfree()).
  */
 
+#ifndef MEMCHUNKSZ
 #define	MEMCHUNKSZ 8192	/* 8k per allocation */
+#endif
 struct balloc {
 	char a1;
 	union {

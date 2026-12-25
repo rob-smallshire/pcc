@@ -143,6 +143,7 @@ static REGW precolored, simplifyWorklist, freezeWorklist, spillWorklist,
 	spilledNodes, coalescedNodes, coloredNodes, selectStack;
 static REGW initial, *nblock;
 static void insnwalk(NODE *p);
+static void *rndalloc(size_t);
 #ifdef PCC_DEBUG
 int use_regw;
 #endif
@@ -331,7 +332,7 @@ nsucomp(NODE *p)
 #endif
 
 	UDEBUG(("node %p numregs %d\n", p, nxreg+1));
-	w = p->n_regw = tmpalloc(sizeof(REGW) * (nxreg+1));
+	w = p->n_regw = rndalloc(sizeof(REGW) * (nxreg+1));
 	memset(w, 0, sizeof(REGW) * (nxreg+1));
 	w->r_nrw = nxreg+1;
 
@@ -502,6 +503,50 @@ LIVEDEL(int x)
 	(x >= MAXREGS ? BITCLEAR(live, (x-tempmin+MAXREGS)) : BITCLEAR(live, x))
 #endif
 
+/*
+ * Memory for one round of register allocation. The next round, after a
+ * spill, builds everything anew and uses the same memory again. The blocks
+ * are from tmpalloc(), so they go when the function is finished.
+ */
+#define	RNDCHUNK 2000
+struct rndblk {
+	struct rndblk *next;
+	union {
+		long long l;	/* for alignment */
+		void *p;
+		char mem[RNDCHUNK];
+	} u;
+};
+static struct rndblk *rndfirst, *rndcur;
+static size_t rndused;
+
+static void *
+rndalloc(size_t size)
+{
+	struct rndblk *b;
+	void *rv;
+
+	size = (size + sizeof(long long) - 1) & ~(sizeof(long long) - 1);
+	if (size > RNDCHUNK)
+		return tmpalloc(size);
+	if (rndcur == NULL || rndused + size > RNDCHUNK) {
+		b = rndcur ? rndcur->next : rndfirst;
+		if (b == NULL) {
+			b = tmpalloc(sizeof(struct rndblk));
+			b->next = NULL;
+			if (rndcur)
+				rndcur->next = b;
+			else
+				rndfirst = b;
+		}
+		rndcur = b;
+		rndused = 0;
+	}
+	rv = &rndcur->u.mem[rndused];
+	rndused += size;
+	return rv;
+}
+
 static struct lives {
 	DLIST_ENTRY(lives) link;
 	REGW *var;
@@ -525,7 +570,7 @@ LIVEADDR(REGW *x)
 		l = DLIST_NEXT(&lunused, link);
 		DLIST_REMOVE(l, link);
 	} else
-		l = tmpalloc(sizeof(struct lives));
+		l = rndalloc(sizeof(struct lives));
 
 	l->var = x;
 	DLIST_INSERT_AFTER(&lused, l, link);
@@ -557,7 +602,7 @@ LIVEDELR(REGW *x)
 static void
 movelistadd(REGW *t, REGM *p)
 {
-	MOVL *w = tmpalloc(sizeof(MOVL));
+	MOVL *w = rndalloc(sizeof(MOVL));
 
 	w->regm = p;
 	w->next = t->r_moveList;
@@ -567,7 +612,7 @@ movelistadd(REGW *t, REGM *p)
 static REGM *
 worklistmoveadd(REGW *src, REGW *dst)
 {
-	REGM *w = tmpalloc(sizeof(REGM));
+	REGM *w = rndalloc(sizeof(REGM));
 
 	DLIST_INSERT_AFTER(&worklistMoves, w, link);
 	w->src = src;
@@ -625,7 +670,7 @@ adjSetadd(REGW *u, REGW *v)
 		if ((u == w->u && v == w->v) || (u == w->v && v == w->u))
 			return 1;
 
-	w = tmpalloc(sizeof(struct AdjSet));
+	w = rndalloc(sizeof(struct AdjSet));
 	w->u = u, w->v = v;
 	w->next = edgehash[x];
 	edgehash[x] = w;
@@ -663,7 +708,7 @@ AddEdge(REGW *u, REGW *v)
 #endif
 
 	if (ONLIST(u) != &precolored) {
-		x = tmpalloc(sizeof(ADJL));
+		x = rndalloc(sizeof(ADJL));
 		x->a_temp = v;
 		x->r_next = u->r_adjList;
 		u->r_adjList = x;
@@ -671,7 +716,7 @@ AddEdge(REGW *u, REGW *v)
 	}
 
 	if (ONLIST(v) != &precolored) {
-		x = tmpalloc(sizeof(ADJL));
+		x = rndalloc(sizeof(ADJL));
 		x->a_temp = u;
 		x->r_next = v->r_adjList;
 		v->r_adjList = x;
@@ -2982,8 +3027,7 @@ ngenregs(struct p2env *p2e)
 	int beenhere = 0;
 	TWORD type;
 
-	DLIST_INIT(&lunused, link);
-	DLIST_INIT(&lused, link);
+	rndfirst = NULL;	/* tmpfree() has taken the last function's */
 
 	/*
 	 * Do some setup before doing the real thing.
@@ -3046,6 +3090,14 @@ ssagain:
 recalc:
 onlyperm: /* XXX - should not have to redo all */
 	memset(edgehash, 0, sizeof(edgehash));
+	rndcur = NULL;
+	DLIST_INIT(&lunused, link);
+	DLIST_INIT(&lused, link);
+#ifdef RNDPOISON
+	{ struct rndblk *b;
+	for (b = rndfirst; b; b = b->next)
+		memset(b->u.mem, 0xa5, RNDCHUNK); }
+#endif
 
 	/* clear adjacent node list */
 	for (i = 0; i < MAXREGS; i++) {
