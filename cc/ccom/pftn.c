@@ -618,6 +618,7 @@ ftnend(void)
 		inline_end();
 	inline_prtout();
 
+	initfree();
 	tmpfree(); /* Release memory resources */
 }
 

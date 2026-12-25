@@ -169,13 +169,32 @@ struct initctx {
 	SLIST_HEAD(llh, llist) lpole;
 	CONSZ basesz;
 	int numents;
+	struct instk *freestk;	/* popped entries, for stkpush() to reuse */
 };
+
+/*
+ * Entries of finished initializations, to be reused by the next one.
+ * They are from tmpalloc(), so initfree() must be called with tmpfree().
+ */
+static struct ilist *ilfree;
+static struct llist *llfree;
+
+void
+initfree(void)
+{
+	ilfree = NULL;
+	llfree = NULL;
+}
 
 static struct ilist *
 getil(struct ilist *next, CONSZ b, int sz, NODE *n, NODE *oldp)
 {
-	struct ilist *il = tmpalloc(sizeof(struct ilist));
+	struct ilist *il;
 
+	if ((il = ilfree) != NULL)
+		ilfree = il->next;
+	else
+		il = tmpalloc(sizeof(struct ilist));
 	il->off = b;
 	il->fsz = sz;
 	il->n = n;
@@ -193,7 +212,10 @@ getll(struct initctx *ctx)
 {
 	struct llist *ll;
 
-	ll = tmpalloc(sizeof(struct llist));
+	if ((ll = llfree) != NULL)
+		llfree = ll->next.q_forw;
+	else
+		ll = tmpalloc(sizeof(struct llist));
 	ll->begsz = ctx->numents * ctx->basesz;
 	ll->il = NULL;
 	SLIST_INSERT_LAST(&ctx->lpole, ll, next);
@@ -418,6 +440,7 @@ beginit(struct symtab *sp)
 	ict = tmpalloc(sizeof(struct initctx));
 	ict->pstk = is = tmpalloc(sizeof(struct instk));
 	ict->psym = sp;
+	ict->freestk = NULL;
 	SLIST_INIT(&ict->lpole);
 	ict->numents = 0;
 
@@ -446,6 +469,19 @@ beginit(struct symtab *sp)
 		statinit++;
 	ID(("beginit(ctx=%p) end\n", ict));
 	return ict;
+}
+
+/*
+ * Remove the top entry of the initializer stack, and keep it for reuse.
+ */
+static void
+stkdrop(struct initctx *ctx)
+{
+	struct instk *is = ctx->pstk;
+
+	ctx->pstk = is->in_prev;
+	is->in_prev = ctx->freestk;
+	ctx->freestk = is;
 }
 
 /*
@@ -481,9 +517,17 @@ stkpush(struct initctx *ctx)
 	 * the stack.  If this is an array, just decrement type, if it
 	 * is a struct or union, extract the next element.
 	 */
-	is = tmpalloc(sizeof(struct instk));
+	if ((is = ctx->freestk) != NULL)
+		ctx->freestk = is->in_prev;
+	else
+		is = tmpalloc(sizeof(struct instk));
 	is->in_fl = 0;
 	is->in_n = 0;
+	/* sane values, if there is an error below */
+	is->in_lnk = NULL;
+	is->in_t = INT;
+	is->in_sym = sp;
+	is->in_df = NULL;
 	if (ctx->pstk == NULL) {
 		is->in_lnk = ISSOU(sp->stype) ? strmemb(sp->td->ss) : NULL;
 		is->in_t = sp->stype;
@@ -534,7 +578,7 @@ stkpop(struct initctx *ctx)
 	if (idebug)
 		printf("stkpop\n");
 #endif
-	for (; ctx->pstk; ctx->pstk = ctx->pstk->in_prev) {
+	for (; ctx->pstk; stkdrop(ctx)) {
 		if (ctx->pstk->in_t == STRTY && ctx->pstk->in_lnk != NULL) {
 			ctx->pstk->in_lnk = ctx->pstk->in_lnk->snext;
 			if (ctx->pstk->in_lnk != NULL)
@@ -809,8 +853,8 @@ clearbf(struct initctx *ctx, OFFSZ off, OFFSZ fsz)
 struct symtab *
 endinit(struct initctx *ctx, int seg)
 {
-	struct llist *ll;
-	struct ilist *il;
+	struct llist *ll, *llnext;
+	struct ilist *il, *ilnext;
 	int fsz;
 	OFFSZ lastoff, tbit;
 
@@ -835,8 +879,8 @@ endinit(struct initctx *ctx, int seg)
 
 	/* Traverse all entries and print'em out */
 	lastoff = 0;
-	SLIST_FOREACH(ll, &ctx->lpole, next) {
-		for (il = ll->il; il; il = il->next) {
+	for (ll = SLIST_FIRST(&ctx->lpole); ll; ll = llnext) {
+		for (il = ll->il; il; il = ilnext) {
 #ifdef PCC_DEBUG
 			if (idebug > 1) {
 				printf("off " CONFMT " size %d val " CONFMT " type ",
@@ -886,7 +930,13 @@ endinit(struct initctx *ctx, int seg)
 				tfree(il->n);
 			}
 			lastoff = ll->begsz + il->off + fsz;
+			ilnext = il->next;
+			il->next = ilfree;
+			ilfree = il;
 		}
+		llnext = ll->next.q_forw;
+		ll->next.q_forw = llfree;
+		llfree = ll;
 	}
 	if (ctx->psym->sclass == AUTO) {
 		clearbf(ctx, lastoff, tbit-lastoff);
@@ -933,7 +983,7 @@ irbrace(struct initctx *ctx)
 #endif
 
 	/* Got right brace, search for corresponding in the stack */
-	for (; ctx->pstk->in_prev != NULL; ctx->pstk = ctx->pstk->in_prev) {
+	for (; ctx->pstk->in_prev != NULL; stkdrop(ctx)) {
 		if(!ctx->pstk->in_fl)
 			continue;
 
@@ -1028,7 +1078,7 @@ desinit(struct initctx *ctx, NODE *p)
 	if (ctx->pstk == NULL)
 		stkpush(ctx); /* passed end of array */
 	while (ctx->pstk->in_prev && ctx->pstk->in_fl == 0)
-		ctx->pstk = ctx->pstk->in_prev; /* Empty stack */
+		stkdrop(ctx); /* Empty stack */
 
 	if (ISSOU(ctx->pstk->in_t))
 		ctx->pstk->in_lnk = strmemb(ctx->pstk->in_sym->td->ss);
@@ -1037,7 +1087,7 @@ desinit(struct initctx *ctx, NODE *p)
 
 	/* pop one step if SOU, ilbrace will push */
 	if (op == NAME || op == LB)
-		ctx->pstk = ctx->pstk->in_prev;
+		stkdrop(ctx);
 
 	ID(("desinit end %p\n", p));
 #ifdef PCC_DEBUG
@@ -1144,7 +1194,7 @@ asginit(struct initctx *ctx, P1ND *p)
 		if (ctx->pstk->in_prev && 
 		    (DEUNSIGN(ctx->pstk->in_prev->in_t) == t ||
 		    ctx->pstk->in_prev->in_t == t)) {
-			ctx->pstk = ctx->pstk->in_prev;
+			stkdrop(ctx);
 			if ((g = ctx->pstk->in_fl) == 0)
 				ctx->pstk->in_fl = 1; /* simulate ilbrace */
 
@@ -1158,8 +1208,10 @@ asginit(struct initctx *ctx, P1ND *p)
 			if (g == 0)
 				irbrace(ctx); /* will fill with zeroes */
 			return;
-		} else
-			ctx->pstk = is; /* no array of char */
+		} else {
+			while (ctx->pstk != is)
+				stkdrop(ctx); /* no array of char */
+		}
 		/* END HACKHACKHACK */
 	}
 

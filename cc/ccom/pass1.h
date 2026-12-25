@@ -363,6 +363,7 @@ void ilbrace(struct initctx *);
 void irbrace(struct initctx *);
 void desinit(struct initctx *ctx, P1ND *);
 void simpleinit(struct symtab *, P1ND *);
+void initfree(void);
 
 int oalloc(struct symtab *, int *);
 void deflabel(char *, P1ND *);
