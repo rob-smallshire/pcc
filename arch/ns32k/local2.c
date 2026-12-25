@@ -754,7 +754,10 @@ special(NODE *p, int shape)
 	case SQUICK:
 		return isquick(p) ? SRDIR : SRNOPE;
 	case SFPREG:
-		return p->n_op == REG && p->n_rval == FPREG ? SRDIR : SRNOPE;
+		return p->n_op == REG && (p->n_rval == FPREG ||
+		    p->n_rval == STKREG) ? SRDIR : SRNOPE;
+	case SSPREG:
+		return p->n_op == REG && p->n_rval == STKREG ? SRDIR : SRNOPE;
 	case SDISP:
 		return p->n_op == ICON && p->n_name[0] == '\0' &&
 		    notoff(0, 0, convalue(p), NULL) == 0 ? SRDIR : SRNOPE;

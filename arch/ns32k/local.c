@@ -228,7 +228,24 @@ cisreg(TWORD t)
 void
 spalloc(NODE *t, NODE *p, OFFSZ off)
 {
-	uerror("variable-length arrays and alloca are not supported yet");
+	NODE *sp;
+
+	/* a number of whole words */
+	p = buildtree(MUL, p, bcon(off/SZCHAR));
+	p = buildtree(AND, buildtree(PLUS, p, bcon(3)), bcon(~3));
+
+	/* sub the size from sp */
+	sp = block(REG, NIL, NIL, p->n_type, 0, 0);
+	slval(sp, 0);
+	sp->n_rval = STKREG;
+	ecomp(buildtree(MINUSEQ, sp, p));
+
+	/* save the address of sp */
+	sp = block(REG, NIL, NIL, PTR+INT, t->n_df, t->n_ap);
+	slval(sp, 0);
+	sp->n_rval = STKREG;
+	t->n_type = sp->n_type;
+	ecomp(buildtree(ASSIGN, t, sp));
 }
 
 /*

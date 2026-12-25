@@ -150,7 +150,6 @@
 %left '[' '(' C_STROP
 %{
 # include "pass1.h"
-# include <regex.h>
 # include <stdarg.h>
 # include <string.h>
 # include <stdlib.h>
@@ -2137,28 +2136,26 @@ xasmop(char *str, P1ND *p)
 
 /*
  * Generate a XASM node based on a string and an expression.
- * Use regex to convert symbolic references to the %digit style.
+ * Convert symbolic references to the %digit style.
  */
 static void
 mkxasm(char *str, P1ND *p)
 {
-	static int regcomp_init;
-	static regex_t regex;
-	const char *pattern = "%.?\\[([^]]+)\\]";
-	regmatch_t pmatch[2];
 	char *sp = str;
 	P1ND *q;
 
-	if (regcomp_init == 0) {
-		if (regcomp(&regex, pattern, REG_EXTENDED) != 0)
-			cerror("regcomp");
-		regcomp_init = 1;
-	}
-
-	while (regexec(&regex, sp, 2, pmatch, REG_NOTBOL) == 0) {
-		char *s = sp + pmatch[1].rm_so;
-		char *e = sp + pmatch[1].rm_eo;
+	/* look for %[name] or %c[name], where c is any modifier */
+	while ((sp = strchr(sp, '%')) != NULL) {
+		char *s, *e;
 		int i;
+
+		s = ++sp;
+		if (*s != '[' && *s != 0)
+			s++;
+		if (*s++ != '[')
+			continue;
+		if ((e = strchr(s, ']')) == NULL || e == s)
+			continue;
 
 		*e = 0;
 		for (i = 0; i < curasp; i++) {
@@ -2168,11 +2165,9 @@ mkxasm(char *str, P1ND *p)
 		if (i == curasp)
 			uerror("symbolic name not found: %s\n", s);
 		s[-1] = i + '0';
-		e = sp + pmatch[0].rm_eo;
-		while (s < e)
+		while (s <= e)
 			*s++ = ' ';
-
-		sp += pmatch[0].rm_eo;
+		sp = s;
 	}
 
 	q = biop(XASM, p->n_left, p->n_right);

@@ -368,6 +368,19 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 		0,	RLEFT,
 		"	addqZL AR,AL\n", },
 
+/* allocate on the stack */
+{ MINUS,	FOREFF,
+	SSPREG,	TWORD,
+	SAREG|SMEM|SCON,	TWORD,
+		0,	RLEFT,
+		"	adjspd AR\n", },
+
+{ ASSIGN,	FOREFF,
+	SSPREG,	TWORD,
+	SAREG|SMEM,	TWORD,
+		0,	0,
+		"	lprd sp,AR\n", },
+
 { MINUS,	INAREG|FOREFF,
 	SAREG|SMEM,	TAREG,
 	SMQUICK,	TANY,

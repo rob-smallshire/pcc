@@ -111,6 +111,7 @@ typedef long long OFFSZ;
 #undef	FIELDOPS		/* no bit-field instructions used yet */
 #define TARGET_ENDIAN TARGET_LE
 #define MYINSTRING		/* the assembler has no .ascii */
+#define MYVAARGSZ	SZINT		/* arguments take whole words */
 #define MYALIGN			/* alignment is in bytes */
 #define MYDOTFILE		/* the assembler has no .file */
 #define printdotfile(x)
@@ -223,8 +224,9 @@ int COLORMAP(int c, int *r);
  */
 #define SQUICK	(MAXSPECIAL+1)	/* -8 <= constant <= 7, for the quick forms */
 #define SMQUICK	(MAXSPECIAL+2)	/* negated constant is quick */
-#define SFPREG	(MAXSPECIAL+3)	/* the frame pointer itself */
+#define SFPREG	(MAXSPECIAL+3)	/* the frame or stack pointer itself */
 #define SDISP	(MAXSPECIAL+4)	/* constant fit for a displacement */
+#define SSPREG	(MAXSPECIAL+5)	/* the stack pointer itself */
 
 /*
  * A function's address is not a plain address but a module descriptor,

@@ -27,17 +27,28 @@
 #include "config.h"
 #include "cpp.h"
 
+/*
+ * Read a line.  There must be a 0 after it, as that is how the scanner finds
+ * its end.  So fgetln() is no good, and getline() is not everywhere.
+ */
 struct rdline *
 templine(struct rdline *rdp)
 {
+	int ch;
 
-#ifdef HAVE_FGETLN
-	if ((rdp->line = fgetln(rdp->fp, (size_t *)&rdp->len)) == NULL)
+	rdp->len = 0;
+	while ((ch = getc(rdp->fp)) != EOF) {
+		if ((size_t)rdp->len + 2 > rdp->alen) {
+			rdp->alen = rdp->alen ? rdp->alen * 2 : 128;
+			rdp->line = xrealloc(rdp->line, (int)rdp->alen);
+		}
+		rdp->line[rdp->len++] = ch;
+		if (ch == '\n')
+			break;
+	}
+	if (rdp->len == 0)
 		return NULL;	/* end-of-file */
-#else
-	if ((rdp->len = getline(&rdp->line, &rdp->alen, rdp->fp)) == -1)
-		return NULL;
-#endif
+	rdp->line[rdp->len] = 0;
 	if (rdp->line[rdp->len-1] != '\n')
 		warning("line do not end with newline");
 	rdp->curpos = rdp->line;
@@ -61,9 +72,7 @@ tempfile(FILE *fp)
 void
 tempclose(struct rdline *rdp)
 {
-#ifndef HAVE_FGETLN
 	free(rdp->line);
-#endif
 	fclose(rdp->fp);
 	free(rdp);
 }
