@@ -851,7 +851,7 @@ compoundstmt:	   begin block_item_list '}' { flend(); }
 		;
 
 begin:		  '{' {
-			struct savbc *bc = malloc(sizeof(struct savbc));
+			struct savbc *bc = xmalloc(sizeof(struct savbc));
 			if (blevel == 1) {
 #ifdef STABS
 				if (gflag)
@@ -1481,7 +1481,7 @@ gccexpr(int bn, P1ND *q)
 static void
 savebc(void)
 {
-	struct savbc *bc = malloc(sizeof(struct savbc));
+	struct savbc *bc = xmalloc(sizeof(struct savbc));
 
 	bc->brklab = brklab;
 	bc->contlab = contlab;
@@ -1519,7 +1519,7 @@ struct swdef {
 static void
 addcase(P1ND *p)
 {
-	struct swents **put, *w, *sw = malloc(sizeof(struct swents));
+	struct swents **put, *w, *sw = xmalloc(sizeof(struct swents));
 	CONSZ val;
 
 	p = optloop(p);  /* change enum to ints */
@@ -1598,7 +1598,7 @@ adddef(void)
 static void
 swstart(int num, TWORD type)
 {
-	struct swdef *sw = malloc(sizeof(struct swdef));
+	struct swdef *sw = xmalloc(sizeof(struct swdef));
 
 	sw->deflbl = sw->nents = 0;
 	sw->ents = NULL;
@@ -2676,7 +2676,7 @@ newgen(P1ND *tn, P1ND *e)
 		t = 0;
 
 	/* add new entry */
-	ng = malloc(sizeof(struct genlist));
+	ng = xmalloc(sizeof(struct genlist));
 	ng->next = NULL;
 	ng->t = t;
 	ng->p = e;
