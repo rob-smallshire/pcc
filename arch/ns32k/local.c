@@ -27,6 +27,26 @@
 #include "pass1.h"
 #include "unicode.h"
 
+/*
+ * A call must know that its function removes the arguments itself, as those
+ * of Panos do.  That is for calls by name, not through a pointer.
+ * This comes before n_ap and sap are redefined below.
+ */
+#ifdef LANG_CXX
+#define P1ND NODE
+#endif
+static void
+markcallee(P1ND *p)
+{
+#ifdef GCC_COMPAT
+	struct symtab *sp;
+
+	if ((p->n_op == NAME || p->n_op == ICON) && (sp = p->n_sp) != NULL &&
+	    ISFTN(sp->stype) && attr_find(sp->sap, GCC_ATYP_STDCALL))
+		p->n_ap = attr_add(p->n_ap, attr_new(GCC_ATYP_STDCALL, 0));
+#endif
+}
+
 #ifndef LANG_CXX
 #define	NODE P1ND
 #define	nfree p1nfree
@@ -180,6 +200,7 @@ myp2tree(NODE *p)
 
 	if ((p->n_op == NAME || p->n_op == ICON) && (sp = p->n_sp) != NULL)
 		extuse(sp);
+	markcallee(p);
 	if (p->n_op == ICON && (sp = p->n_sp) != NULL && ISFTN(sp->stype))
 		p->n_sp = ftnsym(sp);
 

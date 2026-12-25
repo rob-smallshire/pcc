@@ -295,6 +295,11 @@ zzzcode(NODE *p, int c)
 		break;
 
 	case 'B': /* remove the arguments of a call */
+#ifdef GCC_COMPAT
+		/* Panos's own procedures do that themselves */
+		if (attr_find(p->n_left->n_ap, GCC_ATYP_STDCALL))
+			break;
+#endif
 		if (p->n_qual)
 			printf("	adjsp%c %d\n", p->n_qual <= 128 ? 'b' :
 			    p->n_qual <= 32768 ? 'w' : 'd', -(int)p->n_qual);

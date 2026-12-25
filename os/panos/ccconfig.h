@@ -36,13 +36,13 @@
  */
 
 /* common cpp predefines */
-#define	CPPADD	{ "-D__panos__", "-Dpanos", NULL, }
+#define	CPPADD	{ "-D__panos__", NULL, }
 #define CRT0FILE ""
 #define STARTFILES { NULL }
 #define	ENDFILES { NULL }
 
 #if defined(mach_ns32k)
-#define	CPPMDADD { "-D__ns32k__", "-D__ns32016__", "-Dns32000", NULL, }
+#define	CPPMDADD { "-D__ns32k__", "-D__ns32016__", NULL, }
 #else
 #error defines for arch missing
 #endif
