@@ -513,11 +513,13 @@ pr_arglst(P1ND *n)
 	p1listf(n, argeval);
 	pr_wr(TNULL);
 	arglistcnt = ftell(pr_file);
+#ifdef PCC_DEBUG
 	if (pdebug)
 		printf("arglst: pos %d totsz %d\n",
 		    arglistcnt/(int)sizeof(int), (arglistcnt-rv)/(int)sizeof(int));
 	if (pdebug > 1)
 		pr_alprnt(rv, 0);
+#endif
 
 	return rv;
 }
