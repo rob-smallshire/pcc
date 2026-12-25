@@ -1068,7 +1068,9 @@ doprefix:	C_DO {
 		}
 		;
 ifprefix:	C_IF '(' e ')' {
-			xcbranch(eve($3), $$ = getlab());
+			/* eve() may take labels too */
+			P1ND *p = eve($3);
+			xcbranch(p, $$ = getlab());
 			reached = 1;
 		}
 		;
