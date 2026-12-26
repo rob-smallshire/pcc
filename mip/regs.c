@@ -621,7 +621,9 @@ worklistmoveadd(REGW *src, REGW *dst)
 	return w;
 }
 
+#ifndef HASHSZ	/* a power of two; targets may set it in macdefs.h */
 #define	HASHSZ	16384
+#endif
 struct AdjSet {
 	struct AdjSet *next;
 	REGW *u, *v;
