@@ -235,6 +235,12 @@ int COLORMAP(int c, int *r);
  */
 #define FTNMARK	'&'
 
+/*
+ * A small table for interference edges in pass 2, as the compiler may run on
+ * a 32016 with 1 MB, where a program file also holds its zeros.
+ */
+#define HASHSZ	1024
+
 struct symtab;
 void extuse(struct symtab *);
 
