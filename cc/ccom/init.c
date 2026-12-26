@@ -938,10 +938,13 @@ endinit(struct initctx *ctx, int seg)
 		ll->next.q_forw = llfree;
 		llfree = ll;
 	}
-	if (ctx->psym->sclass == AUTO) {
-		clearbf(ctx, lastoff, tbit-lastoff);
-	} else
-		zbits(lastoff, tbit-lastoff);
+	/* a flexible array member may have gone past the end */
+	if (tbit > lastoff) {
+		if (ctx->psym->sclass == AUTO)
+			clearbf(ctx, lastoff, tbit-lastoff);
+		else
+			zbits(lastoff, tbit-lastoff);
+	}
 	
 	doing_init--;
 	if (ctx->psym->sclass == STATIC || ctx->psym->sclass == EXTDEF)
