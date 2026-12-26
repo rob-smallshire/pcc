@@ -39,7 +39,9 @@
 #define assert(e) (!(e)?cerror("assertion failed " #e " at softfloat:%d",__LINE__):(void)0)
 #endif
 
+#ifdef PCC_DEBUG
 #define SFDEBUG
+#endif
 #ifdef SFDEBUG
 int sfdebug=0;
 #define	SD(x)	if (sfdebug) printf x
@@ -1530,7 +1532,7 @@ soft_toush(SFP sfp, TWORD t, int *nbits)
 #if (SZLDOUBLE > 64)
 	SD(("soft_toushLD: %x %x %x\n", sfp->fp[2], sfp->fp[1], sfp->fp[0]));
 #endif
-#ifdef DEBUGFP
+#if defined(DEBUGFP) && defined(SFDEBUG)
 	if (sfdebug) {
 	union { double d; int i[2]; } di;
 	di.d = sfp->debugfp;
