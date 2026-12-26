@@ -2448,7 +2448,7 @@ eve(P1ND *p)
 		break;
 
 	case BIQUEST: /* gcc e ?: e op */
-		p1 = eve(p1);
+		p1 = pconvert(eve(p1));
 		r = tempnode(0, p1->n_type, p1->n_df, p1->pss);
 		p2 = eve(biop(COLON, p1tcopy(r), p2));
 		r = buildtree(QUEST, buildtree(ASSIGN, r, p1), p2);
