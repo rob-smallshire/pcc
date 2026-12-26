@@ -2325,6 +2325,22 @@ cstknode(TWORD t, union dimfun *df, struct ssdesc *ss)
 }
 
 /*
+ * Is p an integer 0 or 1, from a logical operator or as "x ? 1 : 0"?
+ */
+static int
+islogical(P1ND *p)
+{
+	P1ND *l, *r;
+
+	if (p->n_op != QUEST)
+		return clogop(p->n_op);
+	l = p->n_right->n_left;
+	r = p->n_right->n_right;
+	return nncon(l) && nncon(r) && (glval(l) & ~(CONSZ)1) == 0 &&
+	    (glval(r) & ~(CONSZ)1) == 0;
+}
+
+/*
  * Massage the output trees to remove C-specific nodes:
  *	COMOPs are split into separate statements.
  *	QUEST/COLON are rewritten to branches.
@@ -2352,6 +2368,9 @@ rmcops(P1ND *p)
 		if (BTYPE(p->n_type) == ENUMTY && ISPTR(p->n_type))
 			MODTYPE(p->n_type, INT); /* INT ok? */
 	}
+	/* a logical result is already 0 or 1, so delvoid() need not test it */
+	if (o == SCONV && p->n_type == BOOL && islogical(p->n_left))
+		p->n_type = BOOL_TYPE;
 	switch (o) {
 	case QUEST:
 
