@@ -543,7 +543,7 @@ readid(int ch)
 	do {
 		if (p == MAXIDSZ)
 			warning("identifier exceeds C99 5.2.4.1");
-		if (p == maxidsz)
+		if (p + 1 >= maxidsz)	/* leave room for the 0 */
 			idbuf = xrealloc(idbuf, maxidsz += MAXIDSZ);
 		idbuf[p++] = ch;
 	} while (ISID(ch = qcchar()));
