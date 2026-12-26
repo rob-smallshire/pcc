@@ -28,8 +28,9 @@
 #include "cpp.h"
 
 /*
- * Read a line.  There must be a 0 after it, as that is how the scanner finds
- * its end.  So fgetln() is no good, and getline() is not everywhere.
+ * Read a line.  The scanner reads to its newline, so add one to a last line
+ * without it.  There must be a 0 after that, as that is how the scanner finds
+ * the end.  So fgetln() is no good, and getline() is not everywhere.
  */
 struct rdline *
 templine(struct rdline *rdp)
@@ -38,7 +39,7 @@ templine(struct rdline *rdp)
 
 	rdp->len = 0;
 	while ((ch = getc(rdp->fp)) != EOF) {
-		if ((size_t)rdp->len + 2 > rdp->alen) {
+		if ((size_t)rdp->len + 3 > rdp->alen) {
 			rdp->alen = rdp->alen ? rdp->alen * 2 : 128;
 			rdp->line = xrealloc(rdp->line, (int)rdp->alen);
 		}
@@ -48,9 +49,11 @@ templine(struct rdline *rdp)
 	}
 	if (rdp->len == 0)
 		return NULL;	/* end-of-file */
-	rdp->line[rdp->len] = 0;
-	if (rdp->line[rdp->len-1] != '\n')
+	if (rdp->line[rdp->len-1] != '\n') {
 		warning("line do not end with newline");
+		rdp->line[rdp->len++] = '\n';
+	}
+	rdp->line[rdp->len] = 0;
 	rdp->curpos = rdp->line;
 	return rdp;
 }
