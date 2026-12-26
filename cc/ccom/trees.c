@@ -166,6 +166,20 @@ static char *tnames[] = {
 #define	MBLOCK(p,b,t,d,a) block(PMCONV, p, b, t, d, a)
 #endif
 
+/*
+ * Is p the address of a weak symbol, which may turn out to be 0?
+ */
+static int
+mayabsent(P1ND *p)
+{
+#ifdef GCC_COMPAT
+	return p->n_sp != NULL &&
+	    attr_find(p->n_sp->sap, GCC_ATYP_WEAK) != NULL;
+#else
+	return 0;
+#endif
+}
+
 P1ND *
 buildtree(int o, P1ND *l, P1ND *r)
 {
@@ -216,10 +230,11 @@ buildtree(int o, P1ND *l, P1ND *r)
 			return(l);
 
 	} else if( o==QUEST &&
-	    (l->n_op==ICON || (l->n_op==NAME && ISARY(l->n_type)))) {
+	    ((l->n_op==ICON && !mayabsent(l)) ||
+	    (l->n_op==NAME && ISARY(l->n_type)))) {
 		CONSZ c = glval(l);
-		if (l->n_op==NAME)
-			c = 1; /* will become constant later */
+		if (l->n_op==NAME || l->n_sp != NULL)
+			c = 1; /* an address, not known until later */
 		p1nfree(l);
 		if (c) {
 			p1walkf(r->n_right, putjops, 0);
