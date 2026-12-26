@@ -167,17 +167,19 @@ static char *tnames[] = {
 #endif
 
 /*
- * Is p the address of a weak symbol, which may turn out to be 0?
+ * Is the constant p true (1) or false (0) as a condition?  The address of a
+ * symbol is true, but that of a weak symbol isn't known until linking (-1).
  */
-static int
-mayabsent(P1ND *p)
+int
+icontruth(P1ND *p)
 {
+	if (p->n_sp == NULL)
+		return glval(p) != 0;
 #ifdef GCC_COMPAT
-	return p->n_sp != NULL &&
-	    attr_find(p->n_sp->sap, GCC_ATYP_WEAK) != NULL;
-#else
-	return 0;
+	if (attr_find(p->n_sp->sap, GCC_ATYP_WEAK) != NULL)
+		return -1;
 #endif
+	return 1;
 }
 
 P1ND *
@@ -230,11 +232,10 @@ buildtree(int o, P1ND *l, P1ND *r)
 			return(l);
 
 	} else if( o==QUEST &&
-	    ((l->n_op==ICON && !mayabsent(l)) ||
+	    ((l->n_op==ICON && icontruth(l) >= 0) ||
 	    (l->n_op==NAME && ISARY(l->n_type)))) {
-		CONSZ c = glval(l);
-		if (l->n_op==NAME || l->n_sp != NULL)
-			c = 1; /* an address, not known until later */
+		/* an array will become constant later */
+		int c = l->n_op==NAME ? 1 : icontruth(l);
 		p1nfree(l);
 		if (c) {
 			p1walkf(r->n_right, putjops, 0);
@@ -2116,9 +2117,16 @@ logwalk(P1ND *p)
 	if (!clogop(p->n_op))
 		return;
 	if (p->n_op == NOT && l->n_op == ICON) {
-		slval(p, (glval(l) == 0));
+		if (icontruth(l) < 0) {
+			p->n_op = EQ;
+			p->n_right = bcon(0);
+			return;
+		}
+		slval(p, !icontruth(l));
+		p->n_sp = NULL;
 		p1nfree(l);
 		p->n_op = ICON;
+		return;
 	}
 	if (l->n_op == ICON && r->n_op == ICON) {
 		if (conval(l, p->n_op, r) == 0) {

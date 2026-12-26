@@ -250,9 +250,9 @@ again:	o = p->n_op;
 		break;
 
 	case QUEST:
-		if (!LCON(p))
+		if (!LCON(p) || icontruth(p->n_left) < 0)
 			break;
-		if (LV(p) == 0) {
+		if (icontruth(p->n_left) == 0) {
 			q = p->n_right->n_right;
 		} else {
 			q = p->n_right->n_left;
@@ -431,8 +431,8 @@ again:	o = p->n_op;
 		break;
 
 	case CBRANCH:
-		if (LCON(p)) {
-			if (LV(p) == 0) {
+		if (LCON(p) && icontruth(p->n_left) >= 0) {
+			if (icontruth(p->n_left) == 0) {
 				tfree(p);
 				p = bcon(0);
 			} else {
