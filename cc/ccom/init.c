@@ -888,10 +888,13 @@ endinit(struct initctx *ctx, int seg)
 			lastoff = ll->begsz + il->off + fsz;
 		}
 	}
-	if (ctx->psym->sclass == AUTO) {
-		clearbf(ctx, lastoff, tbit-lastoff);
-	} else
-		zbits(lastoff, tbit-lastoff);
+	/* a flexible array member may have gone past the end */
+	if (tbit > lastoff) {
+		if (ctx->psym->sclass == AUTO)
+			clearbf(ctx, lastoff, tbit-lastoff);
+		else
+			zbits(lastoff, tbit-lastoff);
+	}
 	
 	doing_init--;
 	if (ctx->psym->sclass == STATIC || ctx->psym->sclass == EXTDEF)
