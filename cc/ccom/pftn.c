@@ -310,13 +310,13 @@ defid2(NODE *q, int class, char *astr)
 		/* nothing special, just overwrite */
 		p->sap = q->n_ap;
 	} else {
-		if (p->slevel == blevel) {
+		/* in an inner block, only an extern is the same object */
+		if (p->slevel == blevel || class == EXTERN) {
 			for (ap = q->n_ap; ap; ap = ap->next) {
 				if (ap->atype > ATTR_MAX)
 					p->sap = attr_add(p->sap, attr_dup(ap));
 			}
-		} else
-			p->sap = q->n_ap;
+		}
 	}
 
 	if (class & FIELD)
