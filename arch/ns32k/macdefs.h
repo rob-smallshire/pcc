@@ -116,6 +116,11 @@ typedef long long OFFSZ;
 #define MYDOTFILE		/* the assembler has no .file */
 #define printdotfile(x)
 
+/* compares can give their value, but for those of 64-bit integers */
+#define KEEPLOGOPVALUE_T(t)	(ISPTR(t) || ((t) >= CHAR && (t) <= ULONG) || \
+				 ((t) >= FLOAT && (t) <= LDOUBLE))
+#define KEEPLOGOPVALUE(p)	(KEEPLOGOPVALUE_T((p)->n_left->n_type) && \
+				 KEEPLOGOPVALUE_T((p)->n_right->n_type))
 #define FINDMOPS		/* there are instructions that modify memory */
 
 #define CC_DIV_0	/* division by zero is safe in the compiler */

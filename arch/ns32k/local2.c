@@ -240,6 +240,24 @@ twollcomp(NODE *p)
 }
 
 /*
+ * CMPi sets the flags for src1 compared with src2, so that these
+ * test "left op right".
+ */
+static char *
+ccbranches[] = {
+	"beq",
+	"bne",
+	"ble",
+	"blt",
+	"bge",
+	"bgt",
+	"bls",
+	"blo",
+	"bhs",
+	"bhi",
+};
+
+/*
  * Load a 64-bit operand src into the register pair dst.
  * The address of src may use the registers of the pair.
  */
@@ -323,6 +341,10 @@ zzzcode(NODE *p, int c)
 	case 'I': /* move to a register or memory from the right operand */
 		printf("mov%s%c", isquick(getlr(p, 'R')) ? "q" : "",
 		    lenchar(p->n_type));
+		break;
+
+	case 'T': /* set a double word to the truth of a compare */
+		printf("s%sd", ccbranches[p->n_op-EQ]+1);
 		break;
 
 	case 'J': /* 64-bit compare */
@@ -502,24 +524,6 @@ adrput(FILE *io, NODE *p)
 		comperr("illegal address, op %d, node %p", p->n_op, p);
 	}
 }
-
-/*
- * CMPi sets the flags for src1 compared with src2, so that these
- * test "left op right".
- */
-static char *
-ccbranches[] = {
-	"beq",
-	"bne",
-	"ble",
-	"blt",
-	"bge",
-	"bgt",
-	"bls",
-	"blo",
-	"bhs",
-	"bhi",
-};
 
 /*   printf conditional and unconditional branches */
 void

@@ -599,6 +599,45 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 		"	cmpZL AL,AR\n", },
 
 /*
+ * Compares for their value, 0 or 1 (see KEEPLOGOPVALUE).
+ */
+{ EQ,	INAREG,
+	SAREG|SMEM,	TAREG,
+	SQUICK,	TANY,
+		NAREG,	RESC1,
+		"	cmpqZL AR,AL\n	ZT A1\n", },
+
+{ NE,	INAREG,
+	SAREG|SMEM,	TAREG,
+	SQUICK,	TANY,
+		NAREG,	RESC1,
+		"	cmpqZL AR,AL\n	ZT A1\n", },
+
+{ OPLOG,	INAREG,
+	SAREG|SMEM|SCON,	TWORD,
+	SAREG|SMEM|SCON,	TWORD,
+		NAREG,	RESC1,
+		"	cmpd AL,AR\n	ZT A1\n", },
+
+{ OPLOG,	INAREG,
+	SAREG|SMEM|SCON,	THALF,
+	SAREG|SMEM|SCON,	THALF,
+		NAREG,	RESC1,
+		"	cmpw AL,AR\n	ZT A1\n", },
+
+{ OPLOG,	INAREG,
+	SAREG|SMEM|SCON,	TBYTE,
+	SAREG|SMEM|SCON,	TBYTE,
+		NAREG,	RESC1,
+		"	cmpb AL,AR\n	ZT A1\n", },
+
+{ OPLOG,	INAREG,
+	SCREG|SMEM,	TFP,
+	SCREG|SMEM,	TFP,
+		NAREG,	RESC1,
+		"	cmpZL AL,AR\n	ZT A1\n", },
+
+/*
  * Convert LTYPE to reg.
  */
 { OPLTYPE,	INAREG,
