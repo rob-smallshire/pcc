@@ -304,6 +304,16 @@ inline_ref(struct symtab *sp)
 	}
 }
 
+/*
+ * Move the labels of a switch statement.
+ */
+static void
+swlabel(NODE *p, void *arg)
+{
+	if (p->n_op == SWCASE)
+		regno(p) += *(int *)arg;
+}
+
 static void
 puto(struct istat *w)
 {
@@ -353,6 +363,8 @@ puto(struct istat *w)
 				else if (p->n_op == CBRANCH)
 					slval(p->n_right,
 					    glval(p->n_right) + lbloff);
+				else if (p->n_op == SWITCH)
+					walkf(p, swlabel, &lbloff);
 			} else if (nip->type == IP_DEFLAB)
 				nip->ip_lbl += lbloff;
 			pass2_compile(nip);
@@ -566,6 +578,8 @@ inlinetree(struct symtab *sp, P1ND *f, P1ND *ap)
 				slval(pp->n_left, glval(pp->n_left) + lmin);
 			else if (pp->n_op == CBRANCH)
 				slval(pp->n_right, glval(pp->n_right) + lmin);
+			else if (pp->n_op == SWITCH)
+				walkf(pp, swlabel, &lmin);
 			walkf(pp, rtmps, 0);
 #ifdef PCC_DEBUG
 #ifndef TWOPASS

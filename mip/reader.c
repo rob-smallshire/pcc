@@ -136,8 +136,9 @@ cktree(NODE *p, void *arg)
 	    (regno(p) < p2env.ipp->ip_tmpnum || regno(p) >= p2env.epp->ip_tmpnum))
 		cerror("%p) temporary %d outside boundaries %d-%d",
 		    p, regno(p), p2env.ipp->ip_tmpnum, p2env.epp->ip_tmpnum);
-	if (p->n_op == GOTO && p->n_left->n_op == ICON) {
-		i = (int)getlval(p->n_left);
+	if (p->n_op == SWCASE ||
+	    (p->n_op == GOTO && p->n_left->n_op == ICON)) {
+		i = p->n_op == SWCASE ? regno(p) : (int)getlval(p->n_left);
 		if (i < p2env.ipp->ip_lblnum || i >= p2env.epp->ip_lblnum)
 			cerror("%p) label %d outside boundaries %d-%d",
 			    p, i, p2env.ipp->ip_lblnum, p2env.epp->ip_lblnum);
