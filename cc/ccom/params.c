@@ -533,10 +533,15 @@ pr_chk2(TWORD type, union dimfun *dsym, union dimfun *ddef, int old)
 	while (type > BTMASK) {
 		switch (type & TMASK) {
 		case ARY:
-			/* may be declared without dimension */
-			if (dsym->ddim == NOOFFSET)
+			/*
+			 * May be declared without dimension, which is
+			 * compatible with any.  A prototype that is not
+			 * part of a definition never has its dimensions,
+			 * see namekill().
+			 */
+			if (dsym->ddim == NOOFFSET || ddef->ddim == NOOFFSET)
 				; /* XXX writeback */
-			if (dsym->ddim < 0 && ddef->ddim < 0)
+			else if (dsym->ddim < 0 && ddef->ddim < 0)
 				; /* dynamic arrays as arguments */
 			else if (ddef->ddim > 0 && dsym->ddim != ddef->ddim)
 				return 1;
