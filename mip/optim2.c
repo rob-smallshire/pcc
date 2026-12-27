@@ -433,6 +433,23 @@ inuse(struct p2env *p2e, int lbl)
  * Label reference counting and removal of unused labels.
  */
 #define	LABHS 127
+
+/*
+ * Keep the labels that a switch statement jumps to.
+ */
+static void
+swlabs(NODE *p, void *arg)
+{
+	struct dlnod *lp, **labhash = arg;
+
+	if (p->n_op != SWCASE)
+		return;
+	/* labels with the same hash are on a list */
+	for (lp = labhash[regno(p) % LABHS]; lp != 0; lp = lp->ref)
+		if (lp->labno == regno(p))
+			lp->refc = 1000; /* never remove */
+}
+
 static void
 refcount(struct p2env *p2e, struct dlnod *dl)
 {
@@ -446,6 +463,7 @@ refcount(struct p2env *p2e, struct dlnod *dl)
 	/* Enter labels into hash.  Later overwrites earlier */
 	for (p = dl->forw; p!=0; p = p->forw) {
 		if (p->op==LABEL) {
+			p->ref = labhash[p->labno % LABHS];
 			labhash[p->labno % LABHS] = p;
 			p->refc = 0;
 			if (inuse(p2e, p->labno))
@@ -454,14 +472,14 @@ refcount(struct p2env *p2e, struct dlnod *dl)
 	}
 	/* search for jumps to labels and fill in reference */
 	for (p = dl->forw; p!=0; p = p->forw) {
+		if (p->op==STMT && p->dlip->type == IP_NODE &&
+		    p->dlip->ip_node->n_op == SWITCH)
+			walkf(p->dlip->ip_node, swlabs, labhash);
 		if (p->op==JBR || p->op==CBR) {
 			p->ref = 0;
 			lp = labhash[p->labno % LABHS];
-			if (lp==0 || p->labno!=lp->labno)
-			    for (lp = dl->forw; lp!=0; lp = lp->forw) {
-				if (lp->op==LABEL && p->labno==lp->labno)
-					break;
-			    }
+			while (lp && p->labno!=lp->labno)
+				lp = lp->ref;
 			if (lp) {
 				tp = nonlab(lp)->back;
 				if (tp!=lp) {
@@ -973,7 +991,8 @@ bblocks_build(struct p2env *p2e)
 		}
 		bb->last = ip;
 		if ((ip->type == IP_NODE) && (ip->ip_node->n_op == GOTO || 
-		    ip->ip_node->n_op == CBRANCH))
+		    ip->ip_node->n_op == CBRANCH ||
+		    ip->ip_node->n_op == SWITCH))
 			bb = NULL;
 		if (ip->type == IP_PROLOG)
 			bb = NULL;
@@ -1024,6 +1043,52 @@ bblocks_build(struct p2env *p2e)
 				printf("Label %d bblock %p\n", i+low,
 				    p2e->labinfo.arr[i]);
 	}
+}
+
+struct swarg {
+	struct p2env *p2e;
+	struct basicblock *bb;
+	int from, to;
+};
+
+/*
+ * Add edges to the destinations of a switch statement, one to each.
+ */
+static void
+swedge(NODE *p, void *arg)
+{
+	struct swarg *sa = arg;
+	struct p2env *p2e = sa->p2e;
+	struct basicblock *bb;
+	struct cfgnode *cn;
+
+	if (p->n_op != SWCASE)
+		return;
+	if (regno(p) - p2e->labinfo.low > p2e->labinfo.size)
+		comperr("Label out of range: %d, base %d",
+		    regno(p), p2e->labinfo.low);
+	bb = p2e->labinfo.arr[regno(p) - p2e->labinfo.low];
+	SLIST_FOREACH(cn, &bb->parents, cfgelem)
+		if (cn->bblock == sa->bb)
+			return;
+	cn = tmpalloc(sizeof(struct cfgnode));
+	cn->bblock = sa->bb;
+	SLIST_INSERT_LAST(&bb->parents, cn, cfgelem);
+	cn = tmpalloc(sizeof(struct cfgnode));
+	cn->bblock = bb;
+	SLIST_INSERT_LAST(&sa->bb->child, cn, chld);
+}
+
+/*
+ * Change a destination of a switch statement.
+ */
+static void
+swrelab(NODE *p, void *arg)
+{
+	struct swarg *sa = arg;
+
+	if (p->n_op == SWCASE && regno(p) == sa->from)
+		regno(p) = sa->to;
 }
 
 /*
@@ -1078,6 +1143,15 @@ cfg_build(struct p2env *p2e)
 		pnode->bblock = bb;
 
 		p = bb->last->ip_node;
+		if (bb->last->type == IP_NODE && p->n_op == SWITCH) {
+			struct swarg sa;
+
+			/* Always goes to one of its labels */
+			sa.p2e = p2e;
+			sa.bb = bb;
+			walkf(p, swedge, &sa);
+			continue;
+		}
 		if (bb->last->type == IP_NODE && p->n_op == GOTO) {
 			if (p->n_left->n_op == ICON) {
 				if (getlval(p->n_left) - p2e->labinfo.low > p2e->labinfo.size)
@@ -1733,6 +1807,11 @@ removephi(struct p2env *p2e)
 					else
 						complex = pred_falltrough ;
 
+				} else if (pip->type == IP_NODE && pip->ip_node->n_op == SWITCH) {
+					BDEBUG((" SWITCH "));
+					label = bb->first->ip_lbl;
+					complex = pred_cond ;
+
 				} else if (DLIST_PREV(bb, bbelem) == bbparent) {
 					complex = pred_falltrough ;
 				} else {
@@ -1783,6 +1862,14 @@ removephi(struct p2env *p2e)
 					/* add a jump to us */
 					ip = ipnode(mkunode(GOTO, mklnode(ICON, label, 0, INT), 0, INT));
 					DLIST_INSERT_BEFORE((bb->first), ip, qelem);
+					if (pip->ip_node->n_op == SWITCH) {
+						struct swarg sa;
+
+						sa.from = label;
+						sa.to = newlabel;
+						walkf(pip->ip_node, swrelab, &sa);
+						break ;
+					}
 					setlval(pip->ip_node->n_right,newlabel);
 					if (!logop(pip->ip_node->n_left->n_op))
 						comperr("SSA not logop");
