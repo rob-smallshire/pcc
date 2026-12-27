@@ -302,21 +302,13 @@ defid2(NODE *q, int class, char *astr)
 #endif
 
 	/*
-	 * Its allowed to add attributes to existing declarations.
-	 * Be careful though not to trash existing attributes.
-	 * XXX - code below is probably not correct.
+	 * It's allowed to add attributes to existing declarations, which
+	 * keep those they have.  The latest is found first.  In an inner
+	 * block, only an extern is the same object.
 	 */
-	if (p->sap && p->sap->atype <= ATTR_MAX) {
-		/* nothing special, just overwrite */
-		p->sap = q->n_ap;
-	} else {
-		/* in an inner block, only an extern is the same object */
-		if (p->slevel == blevel || class == EXTERN) {
-			for (ap = q->n_ap; ap; ap = ap->next) {
-				if (ap->atype > ATTR_MAX)
-					p->sap = attr_add(p->sap, attr_dup(ap));
-			}
-		}
+	if (p->slevel == blevel || class == EXTERN) {
+		for (ap = q->n_ap; ap; ap = ap->next)
+			p->sap = attr_add(p->sap, attr_dup(ap));
 	}
 
 	if (class & FIELD)
