@@ -1613,7 +1613,8 @@ tymatch(P1ND *p)
 		    tr > UNSIGNED &&
 		    DEUNSIGN(tl) < DEUNSIGN(tr) && o != CAST)
 			warner(Wtruncate, tnames[tr], tnames[tl]);
-		if (l->n_type == BOOL && r->n_type != BOOL) {
+		if (l->n_type == BOOL && r->n_type != BOOL &&
+		    !clogop(r->n_op)) {
 			/* must create a ?: */
 			p->n_right = buildtree(QUEST, p->n_right,
 			     buildtree(COLON, bcon(1), bcon(0)));
