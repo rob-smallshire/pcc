@@ -913,6 +913,8 @@ soft_plus(SFP x1p, SFP x2p, TWORD t)
 	} else if (c2 == SOFT_NAN || c2 == SOFT_INFINITE) {
 		c1 = c2;
 		s1 = s2;
+	} else if (c1 == SOFT_ZERO && c2 == SOFT_ZERO) {
+		s1 = s1 && s2;
 	} else {
 		if (ediff > LDBLPTR->nbits+1)
 			return; /* result x1 */
@@ -983,7 +985,7 @@ soft_mul(SFP x1p, SFP x2p, TWORD t)
 		s1 = 0;
 	} else if (c1 == SOFT_INFINITE && c2 == SOFT_INFINITE) {
 		c1 = SOFT_INFINITE;
-		s1 = s1 == s2;
+		s1 = s1 != s2;
 	} else if (c1 == SOFT_INFINITE && c2 == SOFT_ZERO) {
 		c1 = SOFT_NAN;
 		s1 = MULSIGN;
@@ -992,7 +994,7 @@ soft_mul(SFP x1p, SFP x2p, TWORD t)
 		s1 = MULSIGN;
 	} else if (c1 == SOFT_INFINITE || c2 == SOFT_INFINITE) {
 		c1 = SOFT_INFINITE;
-		s1 = s1 == s2;
+		s1 = s1 != s2;
 	} else {
 		if ((d = topbit(&m1)) < LDBLPTR->nbits-1)
 			mshl(&m1, LDBLPTR->nbits-1 - d);
@@ -1048,7 +1050,7 @@ soft_div(SFP x1p, SFP x2p, TWORD t)
 	} else if (c2 == SOFT_ZERO) {
 		c1 = SOFT_INFINITE, s1 = s1 != s2;
 	} else if (c2 == SOFT_INFINITE) {
-		c1 = SOFT_ZERO, s1 = s1 == s2;
+		c1 = SOFT_ZERO, s1 = s1 != s2;
 	} else {
 		if ((d = topbit(&m1)) < LDBLPTR->nbits-1)
 			mshl(&m1, LDBLPTR->nbits-1 - d);
@@ -1127,7 +1129,7 @@ soft_clcmp(int c1, int c2, int s1, int s2)
 		return s1 ? SFLEFTLESS : SFLEFTGTR;
 
 	if (c1 == SOFT_ZERO)
-		return s1 ? SFLEFTGTR : SFLEFTLESS;
+		return s2 ? SFLEFTGTR : SFLEFTLESS;
 
 	if (c1 == SOFT_NORMAL) {
 		if (c2 == SOFT_INFINITE)
@@ -1156,7 +1158,7 @@ soft_cmp(SFP v1p, SFP v2p, int v)
 
 	if (c1 != SOFT_NORMAL || c2 != SOFT_NORMAL) {
 		if (c1 == SOFT_NAN || c2 == SOFT_NAN)
-			return 0; /* never anything */
+			return v == NE; /* never anything else */
 		xrv = soft_clcmp(c1, c2, s1, s2);
 	} else {
 		/* both are NORMAL */
@@ -1248,7 +1250,7 @@ static int
 decbig(char *str, MINT *mmant, MINT *mexp)
 {
 	MINT ten, b, ind, *cur;
-	int exp10 = 0, gotdot = 0;
+	int exp10 = 0, gotdot = 0, ndig = 0;
 	int ch, i;
 
 	MINTDECL(ten);
@@ -1265,6 +1267,8 @@ decbig(char *str, MINT *mmant, MINT *mexp)
 			madd(&b, &ind, mmant);
 			if (gotdot)
 				exp10--;
+			if (ndig || ch != '0')
+				ndig++;
 			continue;
 	
 		case '.':
@@ -1296,12 +1300,12 @@ decbig(char *str, MINT *mmant, MINT *mexp)
 	if (MINTZ(mmant))
 		return SOFT_ZERO;
 	if (exp10 < 0) {
-		if (exp10 < LDBLPTR->min10exp - LDBLPTR->dig - 5)
+		if (exp10 + ndig < LDBLPTR->min10exp - LDBLPTR->dig - 5)
 			return SOFT_ZERO;
 		cur = mexp;
 		exp10 = -exp10;
 	} else if (exp10 > 0) {
-		if (exp10 > LDBLPTR->max10exp)
+		if (exp10 > LDBLPTR->max10exp + 1) /* max10exp is one less */
 			return SOFT_INFINITE;
 		cur = mmant;
 	}
