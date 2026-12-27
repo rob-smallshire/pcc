@@ -29,7 +29,7 @@
 
 /*
  * A call must know that its function removes the arguments itself, as those
- * of Panos do.  That is for calls by name, not through a pointer.
+ * of Panos do, or keeps no registers.  That is for calls by name, not through a pointer.
  * This comes before n_ap and sap are redefined below.
  */
 #ifdef LANG_CXX
@@ -41,9 +41,13 @@ markcallee(P1ND *p)
 #ifdef GCC_COMPAT
 	struct symtab *sp;
 
-	if ((p->n_op == NAME || p->n_op == ICON) && (sp = p->n_sp) != NULL &&
-	    ISFTN(sp->stype) && attr_find(sp->sap, GCC_ATYP_STDCALL))
+	if ((p->n_op != NAME && p->n_op != ICON) || (sp = p->n_sp) == NULL ||
+	    !ISFTN(sp->stype))
+		return;
+	if (attr_find(sp->sap, GCC_ATYP_STDCALL))
 		p->n_ap = attr_add(p->n_ap, attr_new(GCC_ATYP_STDCALL, 0));
+	if (attr_find(sp->sap, GCC_ATYP_NOSAVED))
+		p->n_ap = attr_add(p->n_ap, attr_new(GCC_ATYP_NOSAVED, 0));
 #endif
 }
 

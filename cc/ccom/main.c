@@ -46,7 +46,7 @@ int gflag, kflag;
 int pflag, sflag;
 int sspflag;
 int xscp, xssa, xtailcall, xtemps, xdeljumps, xdce, xinline, xccp;
-int xuchar, xieee;
+int xuchar, xieee, xkeepregs;
 int freestanding;
 char *prgname, *ftitle;
 enum cstd cstd = SC99;
@@ -127,6 +127,10 @@ xopt(char *str)
 		xuchar++;
 	else if (strcmp(str, "ieee") == 0)
 		xieee++;
+	else if (strcmp(str, "keepregs") == 0)
+		xkeepregs = 1;
+	else if (strcmp(str, "keepregslib") == 0)
+		xkeepregs = 2;
 	else {
 		fprintf(stderr, "unknown -x option '%s'\n", str);
 		usage();

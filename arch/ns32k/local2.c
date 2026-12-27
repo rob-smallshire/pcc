@@ -51,6 +51,58 @@ deflab(int label)
 	printf(LABFMT ":\n", label);
 }
 
+int stranger(NODE *);
+
+/*
+ * Whether this function calls one that keeps no registers, so that it must
+ * save all for its own caller, and whether it moves the stack pointer.
+ */
+static int strangers, movessp;
+
+int
+saveall(void)
+{
+	/* without -xkeepregs all are free for use, and none are saved */
+	return strangers || xkeepregs == 0;
+}
+
+/*
+ * The registers to save, as in [r4,r5].
+ */
+static void
+saveregs(void)
+{
+	int i, n = 0;
+
+	putchar('[');
+	if (xkeepregs && !movessp)
+		for (i = R4; i <= R7; i++)
+			if (TESTBIT(p2env.p_regs, i))
+				printf("%s%s", n++ ? "," : "", rnames[i]);
+	putchar(']');
+}
+
+/*
+ * EXIT takes the registers from where the stack pointer is.  If that has
+ * moved, they are among the variables.
+ */
+static int framesize;
+
+static void
+moveregs(int save)
+{
+	int i, off = framesize;
+
+	if (xkeepregs && movessp)
+		for (i = R4; i <= R7; i++, off -= 4)
+			if (!TESTBIT(p2env.p_regs, i))
+				continue;
+			else if (save)
+				printf("	movd %s,%d(fp)\n", rnames[i], -off);
+			else
+				printf("	movd %d(fp),%s\n", -off, rnames[i]);
+}
+
 void
 prologue(struct interpass_prolog *ipp)
 {
@@ -58,8 +110,13 @@ prologue(struct interpass_prolog *ipp)
 
 	if (sz >= AUTOINIT/SZCHAR)
 		sz -= AUTOINIT/SZCHAR;
-	/* All registers belong to the caller, so there are none to save */
-	printf("	enter [],%d\n", (sz + 3) & ~3);
+	framesize = (sz + 3) & ~3;
+	if (xkeepregs && movessp)
+		framesize += 16;
+	printf("	enter ");
+	saveregs();
+	printf(",%d\n", framesize);
+	moveregs(1);
 }
 
 void
@@ -69,7 +126,10 @@ eoftn(struct interpass_prolog *ipp)
 		return; /* no code needs to be generated */
 
 	/* The caller removes the arguments */
-	printf("	exit []\n	rxp 0\n");
+	moveregs(0);
+	printf("	exit ");
+	saveregs();
+	printf("\n	rxp 0\n");
 }
 
 /*
@@ -120,6 +180,11 @@ static void
 countnode(NODE *p, void *arg)
 {
 	nnodes++;
+	if (callop(p->n_op) && stranger(p))
+		strangers = 1;
+	if (p->n_op == ASSIGN && p->n_left->n_op == REG &&
+	    regno(p->n_left) == STKREG)
+		movessp = 1;
 }
 
 /*
@@ -800,7 +865,7 @@ myreader(struct interpass *ipole)
 {
 	struct interpass *ip;
 
-	nnodes = 0;
+	nnodes = strangers = movessp = 0;
 	DLIST_FOREACH(ip, ipole, qelem) {
 		if (ip->type == IP_ASM)
 			nnodes += strlen(ip->ip_asm);

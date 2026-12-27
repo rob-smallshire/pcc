@@ -257,6 +257,13 @@ void myreader(struct interpass *pole);
 int oregok(NODE *p, int sharp);
 void myormake(NODE *);
 int *livecall(NODE *);
+/*
+ * With TARGET_CALLKILLS calls may differ in the registers they change:
+ * callkills() gives those of a call besides tempregs[], ended by -1.
+ * saveall() is whether a function saves all of permregs[].
+ */
+int *callkills(NODE *);
+int saveall(void);
 void prtreg(NODE *);
 char *prcook(int);
 int myxasm(struct interpass *ip, NODE *p);

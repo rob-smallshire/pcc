@@ -175,7 +175,7 @@
 extern int gflag, kflag, pflag;
 extern int sspflag;
 extern int xscp, xssa, xtailcall, xtemps, xdeljumps, xdce;
-extern int xuchar, xieee;
+extern int xuchar, xieee, xkeepregs;
 
 int yyparse(void);
 void yyaccpt(void);
@@ -317,6 +317,7 @@ enum {
 	ATTR_STKADJ,
 #ifdef GCC_COMPAT
 	GCC_ATYP_STDCALL,
+	GCC_ATYP_NOSAVED,
 	GCC_ATYP_CDECL,
 #endif
 #ifdef ATTR_MI_TARGET

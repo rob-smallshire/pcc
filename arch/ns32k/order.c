@@ -186,6 +186,30 @@ livecall(NODE *p)
 }
 
 /*
+ * Whether a function may change R4 to R7: see RSTATUS.
+ */
+int
+stranger(NODE *p)
+{
+#ifdef GCC_COMPAT
+	struct attr *ap = p->n_left->n_ap;
+
+	if (attr_find(ap, GCC_ATYP_STDCALL) || attr_find(ap, GCC_ATYP_NOSAVED))
+		return 1;
+#endif
+	return xkeepregs == 0 || (xkeepregs == 2 && p->n_left->n_op != ICON);
+}
+
+int *
+callkills(NODE *p)
+{
+	static int none[] = { -1 };
+	static int all[] = { R4, R5, R6, R7, R4R5, R6R7, -1 };
+
+	return stranger(p) ? all : none;
+}
+
+/*
  * Signal whether the instruction is acceptable for this target.
  */
 int

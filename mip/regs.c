@@ -1091,6 +1091,15 @@ insnwalk(NODE *p)
 			moveadd(rv, &ablock[RETREG(p->n_type)]);
 		for (i = 0; tempregs[i] >= 0; i++)
 			addalledges(&ablock[tempregs[i]]);
+#ifdef TARGET_CALLKILLS
+		/* other registers that this function changes */
+		{
+			int *c;
+
+			for (c = callkills(p); *c != -1; c++)
+				addalledges(&ablock[*c]);
+		}
+#endif
 	}
 
 	/* for special return value registers add moves */
@@ -3045,7 +3054,11 @@ ngenregs(struct p2env *p2e)
 	basetemp = tempmin;
 	nsavregs = xnsavregs;
 	for (i = 0; i < NPERMREG; i++)
+#ifdef TARGET_CALLKILLS
+		xnsavregs[i] = saveall();
+#else
 		xnsavregs[i] = 0;
+#endif
 	ndontregs = uu; /* currently never avoid any regs */
 
 	tempmin -= (NPERMREG-1);

@@ -173,11 +173,16 @@ typedef long long OFFSZ;
 
 #define MAXREGS	18
 
-/* A called function may change every register (as Acorn's C does) */
+/*
+ * A called function may change every register, as Acorn's C and Panos do.
+ * But with -xkeepregs functions keep R4 to R7, and rely on others to do so,
+ * except those with the attribute no_callee_saved_registers or stdcall.
+ * With -xkeepregslib they don't rely on functions called through a pointer.
+ */
 #define RSTATUS \
 	SAREG|TEMPREG, SAREG|TEMPREG, SAREG|TEMPREG, SAREG|TEMPREG, \
-	SAREG|TEMPREG, SAREG|TEMPREG, SAREG|TEMPREG, SAREG|TEMPREG, \
-	SBREG|TEMPREG, SBREG|TEMPREG, SBREG|TEMPREG, SBREG|TEMPREG, \
+	SAREG|PERMREG, SAREG|PERMREG, SAREG|PERMREG, SAREG|PERMREG, \
+	SBREG|TEMPREG, SBREG|TEMPREG, SBREG, SBREG, \
 	SCREG|TEMPREG, SCREG|TEMPREG, SCREG|TEMPREG, SCREG|TEMPREG, \
 	0, 0,
 
@@ -245,6 +250,9 @@ int COLORMAP(int c, int *r);
  * a 32016 with 1 MB, where a program file also holds its zeros.
  */
 #define HASHSZ	1024
+
+#define TARGET_CALLKILLS	/* callkills() and saveall() */
+#define SPILLSHADOW		/* save a register, not move it to another */
 
 struct symtab;
 void extuse(struct symtab *);

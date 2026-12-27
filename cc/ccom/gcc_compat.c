@@ -400,6 +400,7 @@ struct atax {
 	CS(GCC_ATYP_DESTRUCTOR)	{ A_0ARG, "destructor" },
 	CS(GCC_ATYP_VISIBILITY)	{ A_1ARG|A1_STR, "visibility" },
 	CS(GCC_ATYP_STDCALL)	{ A_0ARG, "stdcall" },
+	CS(GCC_ATYP_NOSAVED)	{ A_0ARG, "no_callee_saved_registers" },
 	CS(GCC_ATYP_CDECL)	{ A_0ARG, "cdecl" },
 	CS(GCC_ATYP_WARN_UNUSED_RESULT) { A_0ARG, "warn_unused_result" },
 	CS(GCC_ATYP_USED)	{ A_0ARG, "used" },
