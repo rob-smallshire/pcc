@@ -553,6 +553,12 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 		0,	RNOP,
 		"	jump 0(AL)\n", },
 
+{ SWITCH,	FOREFF,
+	SAREG,	TUNSIGNED,
+	SANY,	TANY,
+		0,	0,
+		"ZW", },
+
 /*
  * Compares.
  */

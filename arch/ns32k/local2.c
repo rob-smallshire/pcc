@@ -110,6 +110,61 @@ tlen(NODE *p)
 	return szty(t) * 4;
 }
 
+/*
+ * Whether some code of this function may be too far for a word.
+ */
+static int nnodes, faraway;
+#define	NODEBYTES	8	/* no more than this on average */
+
+static void
+countnode(NODE *p, void *arg)
+{
+	nnodes++;
+}
+
+/*
+ * The jump table of a switch: distances from the case instruction.  The
+ * first label is for the numbers without a case.
+ */
+static int *swlabels, swmax;
+
+static void
+swsize(NODE *p, void *arg)
+{
+	if (p->n_op == SWCASE && getlval(p) > swmax)
+		swmax = (int)getlval(p);
+}
+
+static void
+swfill(NODE *p, void *arg)
+{
+	if (p->n_op == SWCASE)
+		swlabels[(int)getlval(p)] = regno(p);
+}
+
+static void
+swstmt(NODE *p)
+{
+	int i, other, here = getlab2(), table = getlab2();
+
+	swmax = 0;
+	walkf(p->n_right, swsize, 0);
+	swlabels = tmpalloc((swmax + 1) * sizeof(int));
+	other = regno(p->n_right->n_left);
+	for (i = 0; i <= swmax; i++)
+		swlabels[i] = other;
+	walkf(p->n_right->n_right, swfill, 0);
+
+	deflab(here);
+	printf("	case%c " LABFMT "[%s:%c]\n", faraway ? 'd' : 'w', table,
+	    rnames[regno(p->n_left)], faraway ? 'd' : 'w');
+	deflab(table);
+	for (i = 0; i <= swmax; i++)
+		printf("%s" LABFMT "-" LABFMT "%s", i % 8 ? "," :
+		    faraway ? "	.sdouble " : "	.sword ", swlabels[i], here,
+		    i % 8 == 7 || i == swmax ? "\n" : "");
+}
+
 int
 fldexpand(NODE *p, int cookie, char **cp)
 {
@@ -345,6 +400,10 @@ zzzcode(NODE *p, int c)
 
 	case 'T': /* set a double word to the truth of a compare */
 		printf("s%sd", ccbranches[p->n_op-EQ]+1);
+		break;
+
+	case 'W': /* jump through a table */
+		swstmt(p);
 		break;
 
 	case 'J': /* 64-bit compare */
@@ -741,12 +800,17 @@ myreader(struct interpass *ipole)
 {
 	struct interpass *ip;
 
+	nnodes = 0;
 	DLIST_FOREACH(ip, ipole, qelem) {
+		if (ip->type == IP_ASM)
+			nnodes += strlen(ip->ip_asm);
 		if (ip->type != IP_NODE)
 			continue;
 		walkf(ip->ip_node, fixcalls, 0);
 		fixaddrs(ip->ip_node, 0);
+		walkf(ip->ip_node, countnode, 0);
 	}
+	faraway = nnodes > 32767 / NODEBYTES;
 	if (x2debug)
 		printip(ipole);
 }

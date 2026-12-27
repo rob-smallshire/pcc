@@ -322,12 +322,125 @@ fldty(struct symtab *p)
 }
 
 /*
- * Let the common code generate switches.  XXX - use CASEi.
+ * Switches.  Cases that are close together use a table, which pass 2 makes
+ * from a SWITCH node.  Others are divided in two until they are close or
+ * few enough to compare with each.
  */
+#define	SW_FEW		4	/* compare with each */
+#define	SW_SPARSE	3	/* at most so many table entries for a case */
+
+/*
+ * The labels as a balanced tree, as pass 1 and pass 2 are recursive and
+ * have little stack on the machine itself.
+ */
+static NODE *
+swlist(struct swents **p, int n, CONSZ min)
+{
+	NODE *q;
+
+	if (n > 1)
+		return block(CM, swlist(p, n/2, min),
+		    swlist(p + n/2, n - n/2, min), INT, 0, 0);
+	q = bcon((int)(p[0]->sval - min));
+	q->n_op = SWCASE;
+	regno(q) = p[0]->slab;
+	return q;
+}
+
+static void
+swjump(int op, int num, TWORD type, CONSZ val, int lab)
+{
+	NODE *q = xbcon(val, NULL, type);
+
+	cbranch(buildtree(op, tempnode(num, type, 0, 0), q), bcon(lab));
+}
+
+static void
+swpart(int num, TWORD type, struct swents **p, int n, int deflab)
+{
+	NODE *q, *r;
+	CONSZ min, range, gap;
+	int i, mid, lab;
+
+	if (n <= SW_FEW) {
+		for (i = 0; i < n; i++)
+			swjump(EQ, num, type, p[i]->sval, p[i]->slab);
+		branch(deflab);
+		return;
+	}
+
+	min = p[0]->sval;
+	range = p[n-1]->sval - min;
+	if (range < (CONSZ)n * SW_SPARSE) {
+		/* no need to subtract a little */
+		if (min > 0 && p[n-1]->sval < (CONSZ)n * SW_SPARSE) {
+			range += min;
+			min = 0;
+		}
+		if (min != 0 || type != UNSIGNED) {
+			r = tempnode(0, UNSIGNED, 0, 0);
+			q = cast(tempnode(num, type, 0, 0), UNSIGNED, 0);
+			if (min != 0)
+				q = buildtree(MINUS, q,
+				    xbcon((unsigned)min, NULL, UNSIGNED));
+			num = regno(r);
+			ecomp(buildtree(ASSIGN, r, q));
+		}
+		swjump(GT, num, UNSIGNED, range, deflab);
+
+		/* The first label is for the numbers without a case */
+		q = bcon(0);
+		q->n_op = SWCASE;
+		regno(q) = deflab;
+		q = block(CM, q, swlist(p, n, min), INT, 0, 0);
+		ecomp(block(SWITCH, tempnode(num, UNSIGNED, 0, 0), q,
+		    INT, 0, 0));
+		return;
+	}
+
+	/* Divide at the largest gap near the middle */
+	mid = n/2;
+	gap = 0;
+	for (i = n/4 + 1; i <= n - n/4 - 1; i++)
+		if (p[i]->sval - p[i-1]->sval > gap) {
+			gap = p[i]->sval - p[i-1]->sval;
+			mid = i;
+		}
+	lab = getlab();
+	swjump(GE, num, type, p[mid]->sval, lab);
+	swpart(num, type, p, mid, deflab);
+	plabel(lab);
+	reached = 1;
+	swpart(num, type, p + mid, n - mid, deflab);
+}
+
 int
 mygenswitch(int num, TWORD type, struct swents **p, int n)
 {
-	return 0;
+	struct swents *w;
+	int i, j, deflab;
+
+	if ((type != INT && type != UNSIGNED) || n <= SW_FEW)
+		return 0;
+
+	/*
+	 * Negative numbers may still be so when the type is unsigned, and
+	 * then come last.
+	 */
+	if (type == UNSIGNED)
+		for (i = 1; i <= n; i++) {
+			w = p[i];
+			w->sval = (unsigned)w->sval;
+			for (j = i; j > 1 && p[j-1]->sval > w->sval; j--)
+				p[j] = p[j-1];
+			p[j] = w;
+		}
+
+	deflab = p[0]->slab > 0 ? p[0]->slab : getlab();
+	swpart(num, type, p + 1, n, deflab);
+	if (p[0]->slab <= 0)
+		plabel(deflab);
+	return 1;
 }
 
 /*
