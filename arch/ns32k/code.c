@@ -165,6 +165,8 @@ efcode(void)
 	ecomp(buildtree(ASSIGN, p, q));
 }
 
+NODE *libfunc(char *, TWORD);	/* in local.c */
+
 /*
  * code for the beginning of a function; s is an array of
  * indices in symtab for the arguments; cnt is the number
@@ -175,6 +177,14 @@ bfcode(struct symtab **s, int cnt)
 	struct symtab *sp2;
 	NODE *n, *p;
 	int i, off = ARGINIT;
+
+	/*
+	 * Tell the library that infinities are welcome.  Its own main()
+	 * calls a program's by the name of ansi_main() on Panos.
+	 */
+	if (xieee && (strcmp(cftnsp->sname, "main") == 0 ||
+	    strcmp(cftnsp->sname, "ansi_main") == 0))
+		ecomp(buildtree(UCALL, libfunc("__ieee_start", VOID), NIL));
 
 	if (cftnsp->stype == STRTY+FTN || cftnsp->stype == UNIONTY+FTN)
 		off += SZPOINT(0);

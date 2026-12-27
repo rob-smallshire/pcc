@@ -64,6 +64,58 @@ markcallee(P1ND *p)
 
 /* this file contains code which is dependent on the target machine */
 
+/*
+ * The name of a function in the library, as a tree to call.
+ */
+NODE *
+libfunc(char *name, TWORD t)
+{
+	extern int dimfuncnt;
+	struct symtab *sp;
+	int oblevel = blevel;
+
+	blevel = 0;
+	sp = lookup(addname(name), SNORMAL);
+	blevel = oblevel;
+	if (sp->sclass == SNULL) {
+		sp->sclass = EXTERN;
+		sp->stype = FTN|t;
+		sp->sdf = permalloc(sizeof(union dimfun));
+		dimfuncnt++;
+		sp->sdf->dlst = 0;
+	}
+	return nametree(sp);
+}
+
+/*
+ * The FPU traps infinities and NaNs, so with -xieee functions compare
+ * floating point numbers: __unordcmp(l, r) is -1, 0 or 1, or 2 if either is
+ * a NaN.  Its result is compared here, and not in pass 2, as a comparison
+ * may be negated later, which is right only for integers.
+ */
+static NODE *
+ieeecmp(NODE *p)
+{
+	NODE *f, *l, *r;
+	TWORD t = INT;
+	int o = p->n_op, n = 0;
+
+	l = ccast(p->n_left, DOUBLE, 0, 0, 0);
+	r = ccast(p->n_right, DOUBLE, 0, 0, 0);
+	nfree(p);
+
+	f = buildtree(CALL, libfunc("__unordcmp", INT), buildtree(CM, l, r));
+	switch (o) {
+	case GT:	/* 1 */
+		o = EQ, n = 1;
+		break;
+	case GE:	/* 0 or 1 */
+		o = LT, n = 2, t = UNSIGNED;
+		break;
+	}
+	return buildtree(o, ccast(f, t, 0, 0, 0), xbcon(n, NULL, t));
+}
+
 /* clocal() is called to do local transformations on
  * an expression tree preparitory to its being
  * written out in intermediate code.
@@ -88,6 +140,16 @@ clocal(NODE *p)
 	}
 #endif
 	switch (p->n_op) {
+	case EQ:
+	case NE:
+	case LT:
+	case LE:
+	case GT:
+	case GE:
+		if (xieee && ISFTY(p->n_left->n_type))
+			p = ieeecmp(p);
+		break;
+
 	case NAME:
 		if ((q = p->n_sp) == NULL)
 			return p; /* Nothing to care about */

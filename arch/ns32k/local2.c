@@ -572,10 +572,86 @@ mkcall2(NODE *p, char *name)
 	p->n_left = helper(name, p->n_type);
 }
 
+/*
+ * The FPU traps infinities, NaNs and overflow, so with -xieee functions do
+ * all that may be given them or give them.  Pass 1 has changed the
+ * comparisons.  Conversions from integers need no care.
+ */
+static void
+ieeecalls(NODE *p)
+{
+	TWORD t = p->n_type, lt;
+	int f = t == FLOAT;
+	NODE *l;
+
+	switch (p->n_op) {
+	case PLUS:
+		if (ISFP(t))
+			mkcall2(p, f ? "__addsf3" : "__adddf3");
+		break;
+	case MINUS:
+		if (ISFP(t))
+			mkcall2(p, f ? "__subsf3" : "__subdf3");
+		break;
+	case MUL:
+		if (ISFP(t))
+			mkcall2(p, f ? "__mulsf3" : "__muldf3");
+		break;
+	case DIV:
+		if (ISFP(t))
+			mkcall2(p, f ? "__divsf3" : "__divdf3");
+		break;
+	case UMINUS:
+		if (ISFP(t))
+			mkcall(p, f ? "__negsf2" : "__negdf2");
+		break;
+
+	case SCONV:
+		lt = p->n_left->n_type;
+		if (!ISFP(lt))
+			break;
+		if (ISFP(t)) {
+			if (f && lt != FLOAT)
+				mkcall(p, "__truncdfsf2");
+			else if (!f && lt == FLOAT)
+				mkcall(p, "__extendsfdf2");
+			break;
+		}
+		if (lt == FLOAT) {
+			l = mkunode(SCONV, p->n_left, 0, DOUBLE);
+			mkcall(l, "__extendsfdf2");
+			p->n_left = l;
+		}
+		if (ISLL(t))
+			break;		/* fixcalls() does the rest */
+		if (t == INT || t == UNSIGNED)
+			mkcall(p, t == INT ? "__fixdfsi" : "__fixunsdfsi");
+		else {
+			l = mkunode(SCONV, p->n_left, 0, INT);
+			mkcall(l, "__fixdfsi");
+			p->n_left = l;
+		}
+		break;
+
+	case EQ:
+	case NE:
+	case LT:
+	case LE:
+	case GT:
+	case GE:
+		if (ISFP(p->n_left->n_type))
+			comperr("floating point comparison with -xieee");
+		break;
+	}
+}
+
 static void
 fixcalls(NODE *p, void *arg)
 {
 	TWORD t = p->n_type, lt;
+
+	if (xieee)
+		ieeecalls(p);
 
 	switch (p->n_op) {
 	case STCALL:

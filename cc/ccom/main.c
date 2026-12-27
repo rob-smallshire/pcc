@@ -46,7 +46,7 @@ int gflag, kflag;
 int pflag, sflag;
 int sspflag;
 int xscp, xssa, xtailcall, xtemps, xdeljumps, xdce, xinline, xccp;
-int xuchar;
+int xuchar, xieee;
 int freestanding;
 char *prgname, *ftitle;
 enum cstd cstd = SC99;
@@ -125,6 +125,8 @@ xopt(char *str)
 		xscp++;
 	else if (strcmp(str, "uchar") == 0)
 		xuchar++;
+	else if (strcmp(str, "ieee") == 0)
+		xieee++;
 	else {
 		fprintf(stderr, "unknown -x option '%s'\n", str);
 		usage();

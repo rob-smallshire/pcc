@@ -45,7 +45,7 @@ int r2debug, s2debug, t2debug, u2debug, x2debug;
 int gflag, kflag, pflag, sflag;
 int sspflag;
 int xscp, xssa, xtailcall, xtemps, xdeljumps, xdce, xinline, xccp, xgnu89, xgnu99;
-int xuchar;
+int xuchar, xieee;
 int freestanding;
 char *prgname;
 
@@ -93,6 +93,8 @@ xopt(char *str)
 		xgnu99++;
 	else if (strcmp(str, "uchar") == 0)
 		xuchar++;
+	else if (strcmp(str, "ieee") == 0)
+		xieee++;
 	else {
 		fprintf(stderr, "unknown -x option '%s'\n", str);
 		usage();
