@@ -638,7 +638,8 @@ fastscan(void)
 						s++;
 					s++;
 				}
-				s++;
+				if (*s == ch) /* not past the newline */
+					s++;
 				continue;
 
 			case F_SLASH:
