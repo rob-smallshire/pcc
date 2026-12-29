@@ -1054,5 +1054,12 @@ mflags(char *str)
 int
 myxasm(struct interpass *ip, NODE *p)
 {
+	int c = XASMVAL(xasmcode(p->n_name));
+
+	if (c == 'f') {
+		/* a floating point register, which the type tells */
+		p->n_name = tmpstrdup(p->n_name);
+		*strchr(p->n_name, c) = 'r';
+	}
 	return 0;
 }
