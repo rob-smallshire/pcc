@@ -1945,7 +1945,12 @@ again:
 		/* FALLTHROUGH */
 	case 'r': /* general reg */
 		/* set register class */
-		if (p->n_left->n_op == REG || p->n_left->n_op == TEMP)
+		/*
+		 * A variable gets a copy too, as it may have to be in
+		 * memory, if it is in use during a call for instance.
+		 * If not, the copy is coalesced with it.
+		 */
+		if (p->n_left->n_op == REG)
 			break;
 		q = p->n_left;
 		r = (cw & XASMINOUT ? tcopy(q) : q);
