@@ -1,5 +1,27 @@
 # Portable C Compiler
 
+## This Fork
+
+This is a fork of [PortableCC/pcc](https://github.com/PortableCC/pcc). Its
+branch `ns32k` adds a target for the National Semiconductor NS32016 with the
+NS32081, as in Acorn's 32016 Second Processor, running Panos. The library, the
+tools and the downloads are in
+[panos-pcc-ns32k](https://github.com/rob-smallshire/panos-pcc-ns32k).
+
+Where to report a fault:
+
+- **It happens only for the NS32K**, such as wrong code or a crash in that
+  target: [in this fork](https://github.com/rob-smallshire/pcc/issues).
+- **It happens with upstream's PCC for another target too**, such as C that
+  the front end wrongly refuses, or anything about other machines:
+  [upstream](https://github.com/PortableCC/pcc/issues). Please try upstream's
+  `master` first, as this fork also changes some code that all targets share.
+  What only this fork does wrong belongs here.
+- **It is about the library, the tools, installing or Panos, or you can't
+  tell**: [panos-pcc-ns32k](https://github.com/rob-smallshire/panos-pcc-ns32k/issues).
+
+## What PCC Is
+
 This repository contains **pcc**, the Portable C Compiler: a small and
 fast C compiler with a portable machine-independent middle layer and
 many machine-dependent back ends.
