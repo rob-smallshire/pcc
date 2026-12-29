@@ -860,6 +860,44 @@ fixaddrs(NODE *p, int iscall)
 		fixaddrs(p->n_left, callop(o));
 }
 
+/*
+ * Is it an operand that an instruction can use where it is, in memory or
+ * in a register?
+ */
+static int
+direct(NODE *p)
+{
+	NODE *l;
+
+	if (optype(p->n_op) == LTYPE)
+		return 1;
+	if (p->n_op != UMUL)
+		return 0;
+	l = p->n_left;
+	if (l->n_op == PLUS && l->n_right->n_op == ICON)
+		l = l->n_left;
+	return optype(l->n_op) == LTYPE;
+}
+
+/*
+ * The result of a sum or product replaces its left operand.  So if that is
+ * a variable or a constant, and the right one is not, change them round:
+ * then a + b * c needs neither a copy of a nor another register.  The
+ * floating point unit has only four for doubles.  This must be done before
+ * registers are assigned, so not in mycanon().
+ */
+static void
+floatorder(NODE *p, void *arg)
+{
+	NODE *l = p->n_left;
+
+	if ((p->n_op == PLUS || p->n_op == MUL) && ISFP(p->n_type) &&
+	    direct(l) && !direct(p->n_right)) {
+		p->n_left = p->n_right;
+		p->n_right = l;
+	}
+}
+
 void
 myreader(struct interpass *ipole)
 {
@@ -872,6 +910,7 @@ myreader(struct interpass *ipole)
 		if (ip->type != IP_NODE)
 			continue;
 		walkf(ip->ip_node, fixcalls, 0);
+		walkf(ip->ip_node, floatorder, 0);
 		fixaddrs(ip->ip_node, 0);
 		walkf(ip->ip_node, countnode, 0);
 	}
