@@ -493,6 +493,13 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 /*
  * Multiply and divide.
  */
+/* 32 bits by 32 to 64, unsigned: see fixcalls() */
+{ MUL,	INBREG,
+	SBREG,	TLL,
+	SAREG|SMEM,	TUNSIGNED,
+		0,	RLEFT,
+		"	meid AR,AL\n", },
+
 { MUL,	INAREG|FOREFF,
 	SAREG|SMEM,	TWORD,
 	SAREG|SMEM|SCON,	TWORD,

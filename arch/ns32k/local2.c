@@ -768,6 +768,16 @@ ieeecalls(NODE *p)
 		break;
 	}
 }
+/*
+ * Is it an unsigned number of 32 bits, converted to 64?
+ */
+static int
+widened(NODE *p)
+{
+	return p->n_op == SCONV &&
+	    (p->n_left->n_type == UNSIGNED || p->n_left->n_type == ULONG);
+}
+
 
 static void
 fixcalls(NODE *p, void *arg)
@@ -799,7 +809,12 @@ fixcalls(NODE *p, void *arg)
 			mkcall2(p, t == LONGLONG ? "__moddi3" : "__umoddi3");
 		break;
 	case MUL:
-		if (ISLL(t))
+		if (!ISLL(t))
+			break;
+		if (widened(p->n_left) && widened(p->n_right))
+			/* meid needs only the low half of the left */
+			p->n_right = nfree(p->n_right);
+		else
 			mkcall2(p, "__muldi3");
 		break;
 	case LS:
