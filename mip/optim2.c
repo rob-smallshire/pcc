@@ -780,12 +780,30 @@ comjump(struct dlnod *dl)
 					backjmp(p1, p3);
 }
 
+static int
+negated(int o)
+{
+	switch (o) {
+	case EQ: return NE;
+	case NE: return EQ;
+	case LE: return GT;
+	case LT: return GE;
+	case GE: return LT;
+	case GT: return LE;
+	case ULE: return UGT;
+	case ULT: return UGE;
+	case UGE: return ULT;
+	case UGT: return ULE;
+	}
+	comperr("deljumps: unexpected op");
+	return 0;
+}
+
 static void
 iterate(struct p2env *p2e, struct dlnod *dl)
 {
 	NODE *q;
 	struct dlnod *p, *rp, *p1;
-	int i;
 
 	nchange = 0;
 	for (p = dl->forw; p!=0; p = p->forw) {
@@ -833,22 +851,7 @@ iterate(struct p2env *p2e, struct dlnod *dl)
 				 * left where no imm-compare insn matches.
 				 */
 				q = p->dlip->ip_node->n_left;
-				i = q->n_op;
-				switch (i) {
-				case EQ: i = NE; break;
-				case NE: i = EQ; break;
-				case LE: i = GT; break;
-				case LT: i = GE; break;
-				case GE: i = LT; break;
-				case GT: i = LE; break;
-				case ULE: i = UGT; break;
-				case ULT: i = UGE; break;
-				case UGE: i = ULT; break;
-				case UGT: i = ULE; break;
-				default:
-					comperr("deljumps: unexpected op");
-				}
-				q->n_op = i;
+				q->n_op = negated(q->n_op);
 				nchange++;
 			}
 		}
@@ -887,6 +890,153 @@ iterate(struct p2env *p2e, struct dlnod *dl)
 	}
 }
 
+/*
+ * Whether the tree p assigns to the variable t.
+ */
+static int
+assigns(NODE *p, int t)
+{
+	if ((p->n_op == ASSIGN || asgop(p->n_op)) &&
+	    p->n_left->n_op == TEMP && regno(p->n_left) == t)
+		return 1;
+	switch (optype(p->n_op)) {
+	case BITYPE:
+		if (assigns(p->n_right, t))
+			return 1;
+		/* FALLTHROUGH */
+	case UTYPE:
+		return assigns(p->n_left, t);
+	}
+	return 0;
+}
+
+/*
+ * Whether the test q is known to fail the first time, as in
+ * for (i = 0; i < 10; i++).  p is the statement before the loop.
+ */
+static int
+entered(struct dlnod *p, NODE *q)
+{
+	CONSZ l, r;
+	NODE *n;
+	int o = q->n_op;
+
+	if (q->n_left->n_op != TEMP || q->n_right->n_op != ICON ||
+	    q->n_right->n_name[0] != '\0' || o < EQ || o > GT ||
+	    (q->n_left->n_type != INT && q->n_left->n_type != UNSIGNED))
+		return 0;
+	for (; p->op == STMT && p->dlip->type == IP_NODE; p = p->back) {
+		n = p->dlip->ip_node;
+		if (n->n_op != ASSIGN)
+			return 0;
+		if (assigns(n, regno(q->n_left)) == 0)
+			continue;
+		if (n->n_left->n_op != TEMP ||
+		    regno(n->n_left) != regno(q->n_left) ||
+		    n->n_right->n_op != ICON || n->n_right->n_name[0] != '\0')
+			return 0;
+		l = getlval(n->n_right);
+		r = getlval(q->n_right);
+		switch (o) {
+		case EQ: return l != r;
+		case NE: return l == r;
+		case LE: return l > r;
+		case LT: return l >= r;
+		case GE: return l < r;
+		case GT: return l <= r;
+		}
+	}
+	return 0;
+}
+
+/*
+ * Move a statement to just before another.
+ */
+static void
+movebefore(struct dlnod *p, struct dlnod *q)
+{
+	p->back->forw = p->forw;
+	p->forw->back = p->back;
+	DLIST_REMOVE(p->dlip, qelem);
+	p->back = q->back;
+	p->forw = q;
+	q->back->forw = p;
+	q->back = p;
+	DLIST_INSERT_BEFORE(q->dlip, p->dlip, qelem);
+}
+
+/*
+ * Move the test of a loop from its top to its bottom:
+ *	L1: cbr L2; ...; jbr L1; L2:
+ * becomes
+ *	jbr L1; L3: ...; L1: cbr' L3; L2:
+ * which has one jump less each time round.  The test may have several
+ * branches out of the loop, and statements between them.  The first
+ * jump isn't needed if the test is known to go into the loop.
+ */
+static void
+rotate(struct dlnod *dl)
+{
+	struct dlnod *p, *q, *next, *first, *top, *last;
+	NODE *n;
+
+	for (p = dl->forw; p != 0; p = next) {
+		next = p->forw;
+		if (p->op != JBR || p->ref == 0 || next == 0 ||
+		    next->op != LABEL)
+			continue;
+		first = p->ref;
+		while (first->back->op == LABEL)
+			first = first->back;
+		top = nonlab(first);
+		last = 0;
+		for (q = top; q != 0 && q != p; q = q->forw) {
+			if (q->op == CBR) {
+				struct dlnod *l;
+
+				for (l = next; l && l->op == LABEL; l = l->forw)
+					if (l == q->ref)
+						last = q;
+			} else if (q->op != STMT || q->dlip->type != IP_NODE ||
+			    q->dlip->ip_node->n_op == GOTO ||
+			    q->dlip->ip_node->n_op == SWITCH)
+				break;
+		}
+		if (last == 0 || last->forw == p)
+			continue;
+		/* is it a jump back?  It is if the end isn't reached first */
+		for (q = last; q != 0 && q != p; q = q->forw)
+			;
+		if (q == 0)
+			continue;
+
+		/* the jump goes in front, or away */
+		n = last->dlip->ip_node->n_left;
+		q = last->forw;
+		movebefore(p, first);
+		if (p->back->op == JBR ||
+		    (top == last && entered(p->back, n))) {
+			p->back->forw = first;
+			first->back = p->back;
+			iprem(p);
+			p->ref->refc--;		/* used no more by p */
+		}
+		/* the labels and the test go to the end */
+		while (first != q) {
+			top = first->forw;
+			movebefore(first, next);
+			first = top;
+		}
+		/* and it jumps to the rest */
+		q = insertl(q);
+		n->n_op = negated(n->n_op);
+		last->ref->refc--;
+		last->ref = q;
+		q->refc++;
+		setlab(last, q->labno);
+	}
+}
+
 void
 deljumps(struct p2env *p2e)
 {
@@ -913,6 +1063,10 @@ deljumps(struct p2env *p2e)
 		if (tailmerge)
 			comjump(&dln);
 	} while (nchange);
+	if (tailmerge) {
+		rotate(&dln);
+		refcount(p2e, &dln);	/* removes labels */
+	}
 
 	if (tailmerge == 0)
 		markfree(&mark);
