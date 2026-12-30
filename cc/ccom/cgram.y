@@ -207,6 +207,7 @@ static void flend(void);
 static P1ND *gccexpr(int bn, P1ND *q);
 static char * simname(char *s);
 static P1ND *tyof(P1ND *);	/* COMPAT_GCC */
+static P1ND *voideve(P1ND *);
 static P1ND *voidcon(void);
 static P1ND *funargs(P1ND *p);
 static void oldargs(P1ND *p);
@@ -275,7 +276,7 @@ struct savbc {
 
 %type <intval> ifelprefix ifprefix whprefix forprefix doprefix switchpart
 		xbegin
-%type <nodep> e .e term enum_dcl struct_dcl cast_type declarator
+%type <nodep> e .e .ve term enum_dcl struct_dcl cast_type declarator
 		elist type_sq cf_spec merge_attribs e2 ecq
 		parameter_declaration abstract_declarator initializer
 		parameter_type_list parameter_list
@@ -880,7 +881,7 @@ begin:		  '{' {
 		}
 		;
 
-statement:	   e ';' { ecomp(eve($1)); symclear(blevel); }
+statement:	   e ';' { ecomp(voideve($1)); symclear(blevel); }
 		|  compoundstmt
 		|  ifprefix statement { plabel($1); reached = 1; }
 		|  ifelprefix statement {
@@ -911,7 +912,7 @@ statement:	   e ';' { ecomp(eve($1)); symclear(blevel); }
 			reached = 1;
 			resetbc(0);
 		}
-		|  forprefix .e ')' statement
+		|  forprefix .ve ')' statement
 			{  plabel( contlab );
 			    if( flostat&FCONT ) reached = 1;
 			    if( $2 ) ecomp( $2 );
@@ -1098,7 +1099,7 @@ whprefix:	  C_WHILE  '('  e  ')' {
 				xcbranch($3, brklab);
 		}
 		;
-forprefix:	  C_FOR  '('  .e  ';' .e  ';' {
+forprefix:	  C_FOR  '('  .ve  ';' .e  ';' {
 			++blevel;
 			if ($3)
 				ecomp($3);
@@ -1151,6 +1152,10 @@ switchpart:	   C_SWITCH  '('  e ')' {
 		;
 /*	EXPRESSIONS	*/
 .e:		   e { $$ = eve($1); }
+		| 	{ $$=0; }
+		;
+
+.ve:		   e { $$ = voideve($1); }
 		| 	{ $$=0; }
 		;
 
@@ -2217,13 +2222,27 @@ tyof(P1ND *p)
  * Traverse an unhandled expression tree bottom-up and call buildtree()
  * or equivalent as needed.
  */
+/*
+ * As eve(), for an expression whose value isn't used: then i++ is i += 1,
+ * and needs no copy of i.
+ */
+static int novalue;
+
+static P1ND *
+voideve(P1ND *p)
+{
+	novalue = 1;
+	return eve(p);
+}
+
 P1ND *
 eve(P1ND *p)
 {
 	struct symtab *sp;
 	P1ND *r, *p1, *p2;
-	int x;
+	int x, unused = novalue;
 
+	novalue = 0;
 	p1 = p->n_left;
 	p2 = p->n_right;
 	switch (p->n_op) {
@@ -2479,6 +2498,12 @@ eve(P1ND *p)
 		}
 		/* FALLTHROUGH */
 #endif
+		if (unused && p1->n_type != BOOL) {
+			if (p->n_op == INCR)
+				p->n_op = PLUSEQ;
+			else if (p->n_op == DECR)
+				p->n_op = MINUSEQ;
+		}
 		r = buildtree(p->n_op, p1, p2);
 		break;
 
@@ -2491,7 +2516,8 @@ eve(P1ND *p)
 			/* inside ({ }), eve already called */
 			r = buildtree(p->n_op, p1, p2);
 		} else {
-			p1 = eve(p1);
+			p1 = voideve(p1);
+			novalue = unused;
 			r = buildtree(p->n_op, p1, eve(p2));
 		}
 		break;
