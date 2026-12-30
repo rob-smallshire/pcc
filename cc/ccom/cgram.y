@@ -2435,6 +2435,8 @@ eve(P1ND *p)
 			}
 #endif
 			if (sp->stype == UNDEF) {
+				warner(Wimplicit_function_declaration,
+				    sp->sname);
 				p1->n_type = FTN|INT;
 				p1->n_sp = sp;
 				p1->n_ap = NULL;
