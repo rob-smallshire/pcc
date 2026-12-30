@@ -1762,8 +1762,10 @@ myoptim(struct interpass *ipole)
 
 	/* again, as statements were put together */
 	DLIST_FOREACH(ip, ipole, qelem)
-		if (ip->type == IP_NODE)
+		if (ip->type == IP_NODE) {
 			walkf(ip->ip_node, improve, 0);
+			mycanon(ip->ip_node);
+		}
 }
 
 void
