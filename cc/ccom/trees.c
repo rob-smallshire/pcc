@@ -2350,6 +2350,22 @@ rmcops(P1ND *p)
 		p->n_type = BOOL_TYPE;
 	switch (o) {
 	case QUEST:
+		/* x ? 1 : 0, as a cast to _Bool, is the value of x != 0 */
+		q = p->n_left;
+		if (islogical(p) && glval(p->n_right->n_left) == 1 &&
+		    glval(p->n_right->n_right) == 0 &&
+		    q->n_op != ANDAND && q->n_op != OROR && q->n_op != NOT) {
+			if (!clogop(q->n_op))
+				q = buildtree(NE, q, bcon(0));
+			if (clogop(q->n_op) && KEEPLOGOPVALUE(q)) {
+				p1tfree(p->n_right);
+				p->n_op = SCONV;
+				p->n_left = q;
+				rmcops(q);
+				break;
+			}
+			p->n_left = q;
+		}
 
 		/*
 		 * Create a branch node from ?:
