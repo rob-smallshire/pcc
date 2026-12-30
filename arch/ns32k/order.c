@@ -155,6 +155,17 @@ scaledsums(NODE *p, int isaddress)
 }
 
 /*
+ * A pointer in the frame, which can be followed without loading it.
+ */
+static int
+inframe(NODE *p)
+{
+	return p->n_op == OREG && !R2TEST(p->n_rval) && p->n_rval == FPREG &&
+	    p->n_name[0] == '\0' && tlen(p) == 4 && p->n_type != FLOAT &&
+	    VIAOK(getlval(p));
+}
+
+/*
  * Turn a UMUL-referenced node into OREG: disp(Rn), or one with an index.
  */
 void
@@ -174,7 +185,8 @@ offstar(NODE *p, int shape)
 		return; /* Is already OREG */
 
 	if (indexed(p, &a)) {
-		if (isreg(a.base) == 0 && !issymbol(a.base))
+		if (isreg(a.base) == 0 && !issymbol(a.base) &&
+		    !inframe(a.base))
 			(void)geninsn(a.base, INAREG);
 		if (isreg(a.index) == 0)
 			(void)geninsn(a.index, INAREG);
@@ -205,24 +217,40 @@ myormake(NODE *q)
 	struct address a;
 	NODE *p = q->n_left;
 	char *name = "";
-	int base = FPREG;
+	int base = FPREG, via = 0;
 
 	if (x2debug)
 		printf("myormake(%p)\n", q);
 
-	if (indexed(p, &a) == 0 || a.index->n_op != REG)
+	if (indexed(p, &a) == 0) {
+		a.disp = 0;
+		if (!inframe(p = strip(p, &a)) ||
+		    notoff(0, 0, a.disp, NULL))
+			return;
+		via = getlval(p);
+		p = q->n_left;
+		q->n_op = OREG;
+		setlval(q, a.disp);
+		q->n_name = name;
+		q->n_rval = R2PACK(FPREG, FPREG, 0) + VIAPACK(via);
+		tfree(p);
+		return;
+	}
+	if (a.index->n_op != REG)
 		return;
 	if (issymbol(a.base)) {
 		name = a.base->n_left->n_name;
 		a.disp += getlval(a.base->n_left);
 	} else if (a.base->n_op == REG)
 		base = a.base->n_rval;
+	else if (inframe(a.base))
+		via = VIAPACK((int)getlval(a.base));
 	else
 		return;
 	q->n_op = OREG;
 	setlval(q, a.disp);
 	q->n_name = name;
-	q->n_rval = R2PACK(base, a.index->n_rval, a.shift);
+	q->n_rval = R2PACK(base, a.index->n_rval, a.shift) + via;
 	tfree(p);
 }
 

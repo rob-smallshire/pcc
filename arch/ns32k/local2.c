@@ -126,7 +126,7 @@ findframe(NODE *p, void *arg)
 	    l->n_right->n_op == ICON)
 		needframe--;
 	if (o == OREG && R2TEST(regno(p)) && p->n_name[0] == '\0' &&
-	    (R2UPK1(regno(p)) == FPREG))
+	    R2UPK1(regno(p)) == FPREG && !VIAFRAME(regno(p)))
 		needframe = 1000;
 }
 
@@ -871,7 +871,16 @@ adrput(FILE *io, NODE *p)
 			if (getlval(p))
 				fprintf(io, "%+d", (int)getlval(p));
 			fprintf(io, "[%s:%c]", rnames[R2UPK2(r)],
-			    "bwdq"[R2UPK3(r)]);
+			    "bwdq"[R2UPK3(r) & 3]);
+			return;
+		}
+		if (VIAFRAME(r)) {
+			fprintf(io, "%d(%d(%s))", (int)getlval(p),
+			    VIAOFFSET(r) - (frameless ? 4 : 0),
+			    rnames[frameless ? STKREG : FPREG]);
+			if (R2UPK2(r) != FPREG)
+				fprintf(io, "[%s:%c]", rnames[R2UPK2(r)],
+				    "bwdq"[R2UPK3(r) & 3]);
 			return;
 		}
 		fprintf(io, "%d", (int)getlval(p) -
@@ -1252,6 +1261,14 @@ improve(NODE *p, void *arg)
 	}
 
 	switch (p->n_op) {
+	case FUNARG:
+		/* a byte or short is widened on its way to the stack */
+		l = p->n_left;
+		if (l->n_op == SCONV && tlen(l) == 4 && !ISFP(l->n_type) &&
+		    l->n_left->n_type >= CHAR && l->n_left->n_type <= USHORT)
+			p->n_left = nfree(l);
+		break;
+
 	case RS:
 		/* (x << 24) >> 24 is a mask */
 		if ((l = isfield(p, &c)) != NULL && c == 0) {

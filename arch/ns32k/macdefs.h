@@ -261,6 +261,16 @@ int COLORMAP(int c, int *r);
  */
 #define HASHSZ	1024
 
+/*
+ * An address with a pointer in the frame, disp(ptr(fp)) or that with an
+ * index, is one with two registers and also the offset of the pointer.  FP
+ * instead of the index is none.  See myormake().
+ */
+#define	VIAFRAME(r)	((r) & (1 << 16))
+#define	VIAOFFSET(r)	((((r) >> 17) - 4096) * 4)
+#define	VIAPACK(off)	((1 << 16) + (((off) / 4 + 4096) << 17))
+#define	VIAOK(off)	(((off) & 3) == 0 && (off) >= -16384 && (off) < 16384)
+
 #define TARGET_CALLKILLS	/* callkills() and saveall() */
 #define SPILLSHADOW		/* save a register, not move it to another */
 

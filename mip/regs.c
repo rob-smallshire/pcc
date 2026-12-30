@@ -2963,8 +2963,9 @@ temparg(struct interpass *ipole, REGW *w)
 		if (p->n_op != ASSIGN || p->n_left->n_op != TEMP)
 			continue; /* unknown tree */
 
-		if (p->n_right->n_op != OREG)
-			continue; /* arg in register */
+		if (p->n_right->n_op != OREG ||
+		    R2TEST(regno(p->n_right)))
+			continue; /* arg in register, or not an arg */
 		if (w != &nblock[regno(p->n_left)])
 			continue;
 		w->r_color = (int)getlval(p->n_right);
