@@ -1545,6 +1545,7 @@ struct arguse {
 	NODE *home;		/* where it is, or NULL if it must stay */
 	struct interpass *load;
 	int uses, calls;
+	int called;		/* CXPD wants it in memory */
 };
 static struct arguse *arguses;
 static int firsttemp, lasttemp, inloop, ncalls;
@@ -1570,6 +1571,8 @@ countuse(NODE *p, void *arg)
 		    ISFP(p->n_type) != ISFP(a->home->n_type))
 			a->uses = 1000;
 	}
+	if (callop(o) && (a = arguse(p->n_left)) != NULL)
+		a->called = 1;
 	if ((o == ASSIGN || o == ADDROF || asgop(o)) &&
 	    (a = arguse(p->n_left)) != NULL)
 		a->uses = 1000;
@@ -1700,7 +1703,8 @@ argsathome(struct interpass *ipole)
 	}
 	for (i = 0; i < lasttemp - firsttemp; i++) {
 		a = &arguses[i];
-		if (a->load && a->uses > (a->calls ? 2 : 1))
+		if (a->load && a->uses >= (a->called ? 1000 :
+		    a->calls ? 3 : 2))
 			a->home = NULL;
 		if (a->home)
 			DLIST_REMOVE(a->load, qelem);
