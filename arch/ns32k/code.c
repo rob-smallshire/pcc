@@ -129,11 +129,17 @@ marked(unsigned int h, int mark)
 
 /*
  * Small static functions, by the hashes of their names, are taken for inline
- * ones: a call costs as much as some 15 instructions.
+ * ones: a call costs as much as some 15 instructions.  And so are larger ones
+ * that are called at one place only.
  */
 #ifndef SMALLBODY
 #define	SMALLBODY	40	/* tokens */
 #endif
+#ifndef ONCEBODY
+#define	ONCEBODY	120
+#endif
+#define	USEHASH		4096	/* a power of two */
+#define	MAXSMALL	1000	/* functions */
 static unsigned int *smallftn;
 static int nsmall;
 
@@ -170,12 +176,15 @@ target_prescan(void)
 	FILE *fp = stdin;
 	unsigned int h, name = 0;	/* of the function */
 	int c, n, quote = 0, braces = 0, parens = 0, isstatic = 0, big = 0;
-	int tokens = 0;
+	int tokens = 0, i;
 	char word[16];
+	unsigned char *uses, *large;	/* 2 is many */
 
 	if (fseek(fp, 0L, SEEK_SET) != 0)
 		return;		/* not a file */
 	namebits = xcalloc(NAMEBITS/8, 1);
+	uses = xcalloc(USEHASH, 1);
+	large = xcalloc(MAXSMALL, 1);
 	c = getc(fp);
 	while (c != EOF) {
 		if (c >= '0' && c <= '9') {
@@ -209,8 +218,10 @@ target_prescan(void)
 			} else if ((c == '}' && --braces == 0) ||
 			    (c == ';' && braces == 0)) {
 				if (c == '}' && name && isstatic && !big &&
-				    tokens <= SMALLBODY)
+				    tokens <= ONCEBODY && nsmall < MAXSMALL) {
+					large[nsmall] = tokens > SMALLBODY;
 					addsmall(name);
+				}
 				name = isstatic = big = parens = 0;
 			} else if (c == '=' && braces == 0)
 				big = 1;	/* not a function */
@@ -232,6 +243,8 @@ target_prescan(void)
 			marked(h, 1);
 		if (quote)
 			continue;
+		if (braces && uses[h & (USEHASH-1)] < 2)
+			uses[h & (USEHASH-1)]++;
 		tokens++;
 		if (strcmp(word, "static") == 0) {
 			if (braces)
@@ -243,6 +256,13 @@ target_prescan(void)
 		else if (c == '(' && braces == 0 && parens == 0 && name == 0)
 			name = h;
 	}
+	for (i = n = 0; i < nsmall; i++)
+		if (!large[i] || (uses[smallftn[i] & (USEHASH-1)] < 2 &&
+		    !marked(smallftn[i], 0)))
+			smallftn[n++] = smallftn[i];
+	nsmall = n;
+	free(uses);
+	free(large);
 	clearerr(fp);
 	rewind(fp);
 }
