@@ -605,6 +605,9 @@ mknormal(FPI *f, int *exp, MINT *m)
 
 	SD(("mknormal: t %d bno %d exp %d m %04x%04x %04x%04x\n",
 	    t, bno, e, m->val[3], m->val[2], m->val[1], m->val[0]));
+	/* the sign is elsewhere, and rounding must not subtract */
+	m->sign = 0;
+
 	/* first make distance between in and out number RNDBIT bits */
 	if (t - bno < RNDBIT)
 		mshl(m, RNDBIT - (t - bno));
@@ -661,6 +664,7 @@ grsround(MINT *m, FPI *f)
 	MINTDECL(a);
 	MINTDECL(c);
 	minit(&a, 1 << (RNDBIT-1));
+	m->sign = 0;	/* rounding must not subtract */
 
 	if (t - bno < RNDBIT)
 		mshl(m, RNDBIT - (t - bno));
