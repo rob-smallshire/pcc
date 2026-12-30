@@ -1896,6 +1896,9 @@ fundef(P1ND *tp, P1ND *p)
 		if (! strcmp(s->sname,"main")) 
 			uerror("cannot inline main()");
 
+		if ((s->sclass == STATIC || s->sclass == USTATIC) &&
+		    (s->sflags & SINLINE) == 0)
+			inline_ref(s); /* may have been called before */
 		s->sflags |= SINLINE;
 		inline_start(s, class);
 		if (class == EXTERN)
