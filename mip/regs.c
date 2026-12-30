@@ -1815,6 +1815,9 @@ livagain:
 					flist(ip->ip_node->n_right,
 					    xasmconstr, 0);
 					listf(ip->ip_node->n_left, setxarg);
+					/* the inputs are live now, too */
+					flist(ip->ip_node->n_right,
+					    xasmconstr, 0);
 					listf(ip->ip_node->n_left, delcl);
 				} else
 					insnwalk(ip->ip_node);
