@@ -948,6 +948,49 @@ movebefore(struct dlnod *p, struct dlnod *q)
 }
 
 /*
+ * Insert a jump to the label lp before p.
+ */
+static struct dlnod *
+insertj(struct dlnod *p, struct dlnod *lp)
+{
+	struct interpass *ip;
+	struct dlnod *jp;
+
+	ip = tmpalloc(sizeof(struct interpass));
+	ip->type = IP_NODE;
+	ip->lineno = p->back->dlip->lineno;
+	ip->ip_node = mkunode(GOTO, mklnode(ICON, lp->labno, 0, INT), 0, INT);
+
+	jp = tmpalloc(sizeof(struct dlnod));
+	jp->op = JBR;
+	jp->labno = lp->labno;
+	jp->dlip = ip;
+	jp->ref = lp;
+	jp->refc = 0;
+	lp->refc++;
+
+	jp->back = p->back;
+	jp->forw = p;
+	p->back->forw = jp;
+	p->back = jp;
+
+	DLIST_INSERT_BEFORE(p->dlip, ip, qelem);
+	return jp;
+}
+
+/*
+ * Whether the label lp is among the statements from p to q.
+ */
+static int
+within(struct dlnod *lp, struct dlnod *p, struct dlnod *q)
+{
+	for (; p != q; p = p->forw)
+		if (p == lp)
+			return 1;
+	return 0;
+}
+
+/*
  * Move the test of a loop from its top to its bottom:
  *	L1: cbr L2; ...; jbr L1; L2:
  * becomes
@@ -955,12 +998,16 @@ movebefore(struct dlnod *p, struct dlnod *q)
  * which has one jump less each time round.  The test may have several
  * branches out of the loop, and statements between them.  The first
  * jump isn't needed if the test is known to go into the loop.
+ * If L2 is elsewhere, as when the loop is the last statement of another,
+ * a jump to it follows the test.  That may be the jump back of the other
+ * loop, which is then the next to be looked at.
  */
 static void
 rotate(struct dlnod *dl)
 {
-	struct dlnod *p, *q, *next, *first, *top, *last;
+	struct dlnod *p, *q, *next, *first, *top, *last, *exit;
 	NODE *n;
+	int nexits = 0;
 
 	for (p = dl->forw; p != 0; p = next) {
 		next = p->forw;
@@ -970,15 +1017,17 @@ rotate(struct dlnod *dl)
 		first = p->ref;
 		while (first->back->op == LABEL)
 			first = first->back;
+		/* is it a jump back?  It is if the end isn't reached first */
+		for (q = first; q != 0 && q != p; q = q->forw)
+			;
+		if (q == 0)
+			continue;
 		top = nonlab(first);
 		last = 0;
 		for (q = top; q != 0 && q != p; q = q->forw) {
 			if (q->op == CBR) {
-				struct dlnod *l;
-
-				for (l = next; l && l->op == LABEL; l = l->forw)
-					if (l == q->ref)
-						last = q;
+				if (q->ref && !within(q->ref, first, p))
+					last = q;
 			} else if (q->op != STMT || q->dlip->type != IP_NODE ||
 			    q->dlip->ip_node->n_op == GOTO ||
 			    q->dlip->ip_node->n_op == SWITCH)
@@ -986,11 +1035,14 @@ rotate(struct dlnod *dl)
 		}
 		if (last == 0 || last->forw == p)
 			continue;
-		/* is it a jump back?  It is if the end isn't reached first */
-		for (q = last; q != 0 && q != p; q = q->forw)
-			;
-		if (q == 0)
-			continue;
+		for (exit = next; exit && exit->op == LABEL; exit = exit->forw)
+			if (exit == last->ref)
+				break;
+		if (exit != last->ref) {
+			if (nexits++ == 1000)	/* to be sure that it ends */
+				return;
+			next = insertj(next, last->ref);
+		}
 
 		/* the jump goes in front, or away */
 		n = last->dlip->ip_node->n_left;
