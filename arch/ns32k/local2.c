@@ -103,14 +103,58 @@ moveregs(int save)
 				printf("	movd %d(fp),%s\n", -off, rnames[i]);
 }
 
+/*
+ * A function that calls no other, has no variables on the stack and saves
+ * no registers needs no frame.  It finds its arguments by the stack pointer,
+ * which has not moved: 4 bytes less, as the frame pointer isn't there.
+ */
+static int frameless, needframe;
+
+static void
+findframe(NODE *p, void *arg)
+{
+	NODE *l;
+	int o = p->n_op;
+
+	if (callop(o) || o == STASG || o == XASM || o == FUNARG || o == STARG)
+		needframe = 1;
+	if (o == REG && (regno(p) == FPREG || regno(p) == STKREG))
+		needframe++;
+	/* but here it's the base of an argument's address */
+	if (o == UMUL && (l = p->n_left)->n_op == PLUS &&
+	    l->n_left->n_op == REG && regno(l->n_left) == FPREG &&
+	    l->n_right->n_op == ICON)
+		needframe--;
+	if (o == OREG && R2TEST(regno(p)) && p->n_name[0] == '\0' &&
+	    (R2UPK1(regno(p)) == FPREG))
+		needframe = 1000;
+}
+
 void
 prologue(struct interpass_prolog *ipp)
 {
-	int sz = p2maxautooff;
+	struct interpass *ip;
+	int i, sz = p2maxautooff;
 
 	if (sz >= AUTOINIT/SZCHAR)
 		sz -= AUTOINIT/SZCHAR;
 	framesize = (sz + 3) & ~3;
+	needframe = framesize || movessp;
+	if (xkeepregs)
+		for (i = R4; i <= R7; i++)
+			if (TESTBIT(p2env.p_regs, i))
+				needframe = 1;
+	if (!needframe)
+		DLIST_FOREACH(ip, &p2env.ipole, qelem) {
+			if (ip->type == IP_NODE)
+				walkf(ip->ip_node, findframe, 0);
+			else if (ip->type == IP_ASM)
+				needframe = 1000;
+			if (needframe)
+				break;
+		}
+	if ((frameless = !needframe))
+		return;
 	if (xkeepregs && movessp)
 		framesize += 16;
 	printf("	enter ");
@@ -122,14 +166,24 @@ prologue(struct interpass_prolog *ipp)
 void
 eoftn(struct interpass_prolog *ipp)
 {
+	int flags;
+
 	if (ipp->ipp_ip.ip_lbl == 0)
 		return; /* no code needs to be generated */
 
 	/* The caller removes the arguments */
-	moveregs(0);
-	printf("	exit ");
-	saveregs();
-	printf("\n	rxp 0\n");
+	flags = p2env.ipp->ipp_flags;
+	if (!frameless) {
+		moveregs(0);
+		printf("	exit ");
+		saveregs();
+		printf("\n");
+	}
+	frameless = 0;
+	if (flags & IF_NEAR)
+		printf("	ret %d\n", NEARWORDS(flags) * 4);
+	else
+		printf("	rxp 0\n");
 }
 
 /*
@@ -550,6 +604,9 @@ zzzcode(NODE *p, int c)
 		break;
 
 	case 'B': /* remove the arguments of a call */
+		l = p->n_left;
+		if (l->n_op == ICON && l->n_name[0] == NEARMARK)
+			break;		/* RET did that */
 #ifdef GCC_COMPAT
 		/* Panos's own procedures do that themselves */
 		if (attr_find(p->n_left->n_ap, GCC_ATYP_STDCALL))
@@ -569,6 +626,8 @@ zzzcode(NODE *p, int c)
 
 	case 'D': /* address of a variable or function */
 		l = getlr(p, 'L');
+		if (l->n_name[0] == NEARMARK)
+			comperr("address of %s", l->n_name+1);
 		if (l->n_name[0] == FTNMARK)
 			printf("lxpd %s", l->n_name+1);
 		else
@@ -660,7 +719,10 @@ zzzcode(NODE *p, int c)
 		l = getlr(p, 'L');
 		if (l->n_name[0] == '\0')
 			comperr("call of a constant");
-		printf("%s", l->n_name + (l->n_name[0] == FTNMARK));
+		if (l->n_name[0] == NEARMARK)
+			printf("bsr %s", l->n_name + 1);
+		else
+			printf("cxp %s", l->n_name + (l->n_name[0] == FTNMARK));
 		break;
 
 	case 'M': /* load a register pair */
@@ -743,7 +805,7 @@ conput(FILE *fp, NODE *p)
 	if (p->n_op != ICON)
 		comperr("illegal conput, p %p", p);
 	if (p->n_name[0]) {
-		fprintf(fp, "%s", p->n_name + (p->n_name[0] == FTNMARK));
+		fprintf(fp, "%s", p->n_name + ISMARK(p->n_name[0]));
 		if (getlval(p))
 			fprintf(fp, "%+d", (int)getlval(p));
 	} else
@@ -796,7 +858,7 @@ adrput(FILE *io, NODE *p)
 			fprintf(io, "@%d", (int)getlval(p));
 			return;
 		}
-		fprintf(io, "%s", p->n_name + (p->n_name[0] == FTNMARK));
+		fprintf(io, "%s", p->n_name + ISMARK(p->n_name[0]));
 		if (getlval(p))
 			fprintf(io, "%+d", (int)getlval(p));
 		return;
@@ -812,12 +874,13 @@ adrput(FILE *io, NODE *p)
 			    "bwdq"[R2UPK3(r)]);
 			return;
 		}
-		fprintf(io, "%d", (int)getlval(p));
+		fprintf(io, "%d", (int)getlval(p) -
+		    (frameless && r == FPREG ? 4 : 0));
 		if (R2TEST(r))
 			fprintf(io, "(%s)[%s:%c]", rnames[R2UPK1(r)],
 			    rnames[R2UPK2(r)], "bwdq"[R2UPK3(r)]);
 		else
-			fprintf(io, "(%s)", rnames[r]);
+			fprintf(io, "(%s)", rnames[frameless && r == FPREG ? STKREG : r]);
 		return;
 
 	case ICON:
@@ -1130,6 +1193,23 @@ improve(NODE *p, void *arg)
 	}
 
 	switch (p->n_op) {
+	case SCONV:
+		/* The same bits: not a copy.  Some operators need their type. */
+		l = p->n_left;
+		if (tlen(p) != 4 || tlen(l) != 4 || ISFP(p->n_type) ||
+		    ISFP(l->n_type))
+			break;
+		switch (l->n_op) {
+		case REG: case TEMP: case NAME: case OREG: case UMUL:
+		case PLUS: case MINUS: case MUL: case LS:
+		case AND: case OR: case ER: case COMPL: case UMINUS:
+			t = p->n_type;
+			*p = *l;
+			p->n_type = t;
+			nfree(l);
+		}
+		break;
+
 	case EQ:
 	case NE:
 		/* x - 1 == 0 is x == 1, though it overflows */
@@ -1294,6 +1374,7 @@ myreader(struct interpass *ipole)
 void
 mycanon(NODE *p)
 {
+	scaledsums(p, 0);
 }
 
 void

@@ -103,6 +103,8 @@ extern	char *scnames(int);
 #define	SBUILTIN	02000	/* this is a builtin function */
 #define	SASG		04000	/* symbol is assigned to already */
 #define	SINREG		010000	/* variable is put in reg */
+#define	STARGET1	020000	/* for the target's own use */
+#define	STARGET2	040000
 
 	/* alignment of initialized quantities */
 #ifndef AL_INIT
@@ -493,6 +495,7 @@ int pr_ckproto(int usym, int udef, int old);
 void pr_callchk(struct symtab *sp, P1ND *f, P1ND *a);
 void pr_oldstyle(struct symtab **as, int nparams);
 int pr_hasell(int);
+int pr_argwords(int);
 void incref(struct tdef *d, struct tdef *s);
 struct tdef *mkqtyp(TWORD t);
 struct tdef *mkstyp(TWORD t, struct tdef *);

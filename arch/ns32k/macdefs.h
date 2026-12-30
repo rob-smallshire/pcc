@@ -251,6 +251,8 @@ int COLORMAP(int c, int *r);
  * functions with this character for pass 2.
  */
 #define FTNMARK	'&'
+#define NEARMARK	'#'	/* a function that is called with BSR */
+#define ISMARK(c)	((c) == FTNMARK || (c) == NEARMARK)
 
 /*
  * A small table for interference edges in pass 2, as the compiler may run on
@@ -266,6 +268,29 @@ int COLORMAP(int c, int *r);
 
 struct symtab;
 void extuse(struct symtab *);
+
+/*
+ * Static functions that are only ever called, and have prototypes, are
+ * called with BSR, and return with RET, which also removes the arguments:
+ * see isnear().  The other way takes twice as long.
+ */
+#ifdef LANG_CXX
+#define	isnear(sp)	0
+#else
+int isnear(struct symtab *);
+int nearflags(struct symtab *);
+#define	TARGET_FTNFLAGS(sp)	nearflags(sp)
+#define	TARGET_PRESCAN
+void target_prescan();
+#endif
+#define	IF_NEAR		0400		/* and above it the words to remove */
+#define	NEARWORDS(f)	((f) >> 9)
+#define	TARGET_ARGWORDS(t)	((t) == DOUBLE || (t) == LDOUBLE || \
+	(t) == LONGLONG || (t) == ULONGLONG ? 2 : 1)
+#define	NEARARGINIT	64	/* # bits above fp where its arguments start */
+
+struct node;
+void scaledsums(struct node *, int);	/* in pass 2 */
 
 #define TARGET_FLT_EVAL_METHOD	0	/* all as their type */
 

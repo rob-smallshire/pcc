@@ -83,6 +83,90 @@ extuse(struct symtab *sp)
 	extsym(sp)->flags |= EXTUSED | (ISFTN(sp->stype) ? EXTFTN : 0);
 }
 
+#ifndef LANG_CXX
+/*
+ * Look for names in the source that aren't followed by a parenthesis, before
+ * it is compiled.  Of the names of functions these are the ones whose
+ * address may be taken.  There is a bit for each of so many hash values, so
+ * other names may be taken for them, which does no harm.
+ */
+#define	NAMEBITS	32768
+static unsigned char *namebits;
+
+void
+target_prescan(FILE *fp)
+{
+	unsigned int h;
+	int c;
+
+	if (fseek(fp, 0L, SEEK_SET) != 0)
+		return;		/* not a file */
+	namebits = xcalloc(NAMEBITS/8, 1);
+	c = getc(fp);
+	while (c != EOF) {
+		if (c >= '0' && c <= '9') {
+			while ((c >= '0' && c <= '9') || c == '_' ||
+			    ((c | 32) >= 'a' && (c | 32) <= 'z'))
+				c = getc(fp);
+			continue;
+		}
+		if (c != '_' && ((c | 32) < 'a' || (c | 32) > 'z')) {
+			c = getc(fp);
+			continue;
+		}
+		for (h = 0; (c >= '0' && c <= '9') || c == '_' ||
+		    ((c | 32) >= 'a' && (c | 32) <= 'z'); c = getc(fp))
+			h = h * 33 + c;
+		while (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+			c = getc(fp);
+		if (c != '(')
+			namebits[h % NAMEBITS / 8] |= 1 << h % 8;
+	}
+	clearerr(fp);
+	rewind(fp);
+}
+
+/*
+ * Whether the function sp is called with BSR.  Once told it must stay so.
+ */
+int
+isnear(struct symtab *sp)
+{
+	unsigned int h = 0;
+	char *s;
+
+	if ((sp->sflags & (STARGET1|STARGET2)) == 0) {
+		for (s = sp->sname; *s; s++)
+			h = h * 33 + (*s & 255);
+		sp->sflags |= namebits != NULL && sp->sclass == STATIC &&
+		    sp->slevel == 0 && ISFTN(sp->stype) && sp->sdf != NULL &&
+		    sp->sdf->dlst != 0 && pr_argwords(sp->sdf->dlst) >= 0 &&
+		    (namebits[h % NAMEBITS / 8] & 1 << h % 8) == 0 &&
+#ifdef GCC_COMPAT
+		    attr_find(sp->sap, GCC_ATYP_STDCALL) == NULL &&
+		    attr_find(sp->sap, GCC_ATYP_NOSAVED) == NULL &&
+		    attr_find(sp->sap, GCC_ATYP_CONSTRUCTOR) == NULL &&
+		    attr_find(sp->sap, GCC_ATYP_DESTRUCTOR) == NULL &&
+#endif
+		    sp->sname[0] != 0 ? STARGET1 : STARGET2;
+	}
+	return (sp->sflags & STARGET1) != 0;
+}
+
+int
+nearflags(struct symtab *sp)
+{
+	int words;
+
+	if (!isnear(sp))
+		return 0;
+	words = pr_argwords(sp->sdf->dlst);
+	if (sp->stype == STRTY+FTN || sp->stype == UNIONTY+FTN)
+		words++;
+	return IF_NEAR | words << 9;
+}
+#endif
+
 /*
  * Print out assembler segment name.
  * Constant data may hold addresses, which are not allowed in the shared
@@ -176,7 +260,7 @@ bfcode(struct symtab **s, int cnt)
 {
 	struct symtab *sp2;
 	NODE *n, *p;
-	int i, off = ARGINIT;
+	int i, first = isnear(cftnsp) ? NEARARGINIT : ARGINIT, off = first;
 
 	/*
 	 * Tell the library that infinities are welcome.  Its own main()
@@ -206,7 +290,7 @@ bfcode(struct symtab **s, int cnt)
 		n = tempnode(0, INCREF(CHAR), 0, 0);
 		p = block(REG, NIL, NIL, INCREF(INCREF(CHAR)), 0, 0);
 		regno(p) = FPREG;
-		p = block(PLUS, p, bcon(ARGINIT/SZCHAR),
+		p = block(PLUS, p, bcon(first/SZCHAR),
 		    INCREF(INCREF(CHAR)), 0, 0);
 		p = block(UMUL, p, NIL, INCREF(CHAR), 0, 0);
 		sttemp = regno(n);
@@ -491,5 +575,6 @@ builtin_cfa(const struct bitable *bt, NODE *a)
 
 	f = block(REG, NIL, NIL, PTR+VOID, 0, 0);
 	regno(f) = FPREG;
-	return block(PLUS, f, bcon(ARGINIT/SZCHAR), INCREF(PTR+VOID), 0, 0);
+	return block(PLUS, f, bcon((isnear(cftnsp) ? NEARARGINIT : ARGINIT) /
+	    SZCHAR), INCREF(PTR+VOID), 0, 0);
 }

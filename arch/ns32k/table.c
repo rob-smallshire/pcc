@@ -212,7 +212,7 @@ struct optab table[] = {
 	SCON,	TANY,							\
 	SANY,	rtype,							\
 		needs,	res,						\
-		pre "	cxp ZK\n" post, },				\
+		pre "	ZK\n" post, },				\
 { op,	cookie,								\
 	SMEM,	TANY,							\
 	SANY,	rtype,							\
@@ -776,6 +776,12 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 	SAREG,	TANY,
 		NAREG,	RESC1,
 		"	ZD,A1\n", },
+
+{ ADDROF,	INAREG,
+	SOREG,	TANY,
+	SAREG,	TANY,
+		XSL(A),	RESC1,
+		"	addr AL,A1\n", },
 
 /*
  * Unary operators.

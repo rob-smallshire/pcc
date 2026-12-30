@@ -54,7 +54,7 @@ scaled(NODE *p)
 	if (p->n_op != LS || p->n_right->n_op != ICON ||
 	    p->n_right->n_name[0] != '\0')
 		return 0;
-	if (p->n_left->n_type != INT && p->n_left->n_type != UNSIGNED)
+	if (tlen(p->n_left) != 4)
 		return 0;
 	sh = getlval(p->n_right);
 	return sh >= 1 && sh <= 3 ? (int)sh : 0;
@@ -106,7 +106,7 @@ indexed(NODE *p, struct address *a)
 	if (isreg(r) && r->n_op == REG && regno(r) >= FP)
 		return 0;
 	if (l->n_op == ADDROF && (l->n_left->n_op != NAME ||
-	    l->n_left->n_name[0] == FTNMARK))
+	    ISMARK(l->n_left->n_name[0])))
 		return 0;
 	a->disp = (int)a->disp;
 	if (notoff(0, 0, a->disp, NULL))
@@ -114,6 +114,39 @@ indexed(NODE *p, struct address *a)
 	a->base = l;
 	a->index = r;
 	return 1;
+}
+
+/*
+ * A sum with a scaled index that isn't used as an address: make it the
+ * address of such an operand, for ADDR.
+ */
+void
+scaledsums(NODE *p, int isaddress)
+{
+	struct address a;
+	NODE *l;
+	int o = p->n_op;
+
+	if (o == XASM || o == XARG)
+		return;
+	if (o == PLUS && indexed(p, &a) && (isaddress || a.shift)) {
+		if (!isaddress) {
+			l = talloc();
+			*l = *p;
+			p->n_op = ADDROF;
+			p->n_name = "";
+			p->n_rval = 0;
+			setlval(p, 0);
+			p->n_left = mkunode(UMUL, l, 0, INT);
+		}
+		scaledsums(a.base, 0);
+		scaledsums(a.index, 0);
+		return;
+	}
+	if (optype(o) == BITYPE)
+		scaledsums(p->n_right, 0);
+	if (optype(o) != LTYPE)
+		scaledsums(p->n_left, o == UMUL);
 }
 
 /*

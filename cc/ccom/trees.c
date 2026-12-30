@@ -3350,6 +3350,9 @@ send_passt(int type, ...)
 		ipp->ipp_name = va_arg(ap, char *);
 		ipp->ipp_type = va_arg(ap, TWORD);
 		ipp->ipp_vis = va_arg(ap, int);
+#ifdef TARGET_FTNFLAGS
+		ipp->ipp_flags |= TARGET_FTNFLAGS(cftnsp);
+#endif
 		ip->ip_lbl = va_arg(ap, int);
 		ipp->ip_tmpnum = va_arg(ap, int);
 		ipp->ip_lblnum = crslab;

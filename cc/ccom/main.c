@@ -308,6 +308,9 @@ main(int argc, char *argv[])
 			exit(1);
 		}
 	}
+#if defined(TARGET_PRESCAN) && !defined(PASS2)
+	target_prescan(stdin);
+#endif
 	if (argc > 1 && strcmp(argv[1], "-") != 0) {
 		if (freopen(argv[1], "w", stdout) == NULL) {
 			fprintf(stderr, "open output file '%s':",

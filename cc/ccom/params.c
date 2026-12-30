@@ -493,6 +493,36 @@ if (pdebug) printf("pr_hasell: dsym %d\n", dsym);
 	return 0;
 }
 
+#ifdef TARGET_ARGWORDS
+/*
+ * The number of words that the arguments of a prototype take on the stack,
+ * as the target counts them, or -1 if that varies.
+ */
+int
+pr_argwords(int dsym)
+{
+	int t, words = 0, waspos = pr_tell();
+
+	SEEKRD(dsym, t);
+	while (t != TNULL) {
+		if (t == TELLIPSIS) {
+			words = -1;
+			break;
+		}
+		if (t != VOID)
+			words += TARGET_ARGWORDS(t);
+		if (ISSOU(BTYPE(t)))
+			(void)pr_rptr();
+		for (; t > BTMASK; t = DECREF(t))
+			if (ISFTN(t) || ISARY(t))
+				(void)pr_rptr();
+		t = pr_rd();
+	}
+	pr_seek(waspos);
+	return words;
+}
+#endif
+
 /*
  * Extract the important parts of arguments and put away them for 
  * prototype checking.

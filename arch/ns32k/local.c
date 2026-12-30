@@ -246,7 +246,7 @@ ftnsym(struct symtab *sp)
 
 	nsp = memset(IALLOC(sizeof(struct symtab)), 0, sizeof(struct symtab));
 	nsp->sname = IALLOC(len);
-	nsp->sname[0] = FTNMARK;
+	nsp->sname[0] = isnear(sp) ? NEARMARK : FTNMARK;
 	strlcpy(nsp->sname+1, name, len-1);
 #undef sap
 	nsp->sap = attr_new(ATTR_SONAME, 1);
@@ -350,6 +350,8 @@ ninval(CONSZ off, int fsz, NODE *p)
 	if (p->n_op == ICON && (sp = p->n_sp) != NULL) {
 		extuse(sp);
 		if (ISFTN(sp->stype)) {
+			if (isnear(sp))
+				cerror("address of %s", sp->sname);
 			printf(PRTPREF "\t.descriptor %s\n", getexname(sp));
 			return 1;
 		}
