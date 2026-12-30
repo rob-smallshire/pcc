@@ -237,6 +237,13 @@ int COLORMAP(int c, int *r);
 #define SFPREG	(MAXSPECIAL+3)	/* the frame or stack pointer itself */
 #define SDISP	(MAXSPECIAL+4)	/* constant fit for a displacement */
 #define SSPREG	(MAXSPECIAL+5)	/* the stack pointer itself */
+#define SBIT	(MAXSPECIAL+6)	/* a constant with one bit set */
+#define SMASK	(MAXSPECIAL+7)	/* 255 or 65535 */
+#define SCLEAR	(MAXSPECIAL+8)	/* clears bits of the low half only */
+#define SLOW	(MAXSPECIAL+9)	/* has bits in the low half only */
+#define SNEAR	(MAXSPECIAL+10)	/* displacement of one or two bytes */
+#define SFACTOR	(MAXSPECIAL+11)	/* multiply by it without MULD */
+#define SPOWER	(MAXSPECIAL+12)	/* a power of two to divide by */
 
 /*
  * A function's address is not a plain address but a module descriptor,
@@ -253,6 +260,9 @@ int COLORMAP(int c, int *r);
 
 #define TARGET_CALLKILLS	/* callkills() and saveall() */
 #define SPILLSHADOW		/* save a register, not move it to another */
+
+/* i++ is i += 1, and then i - 1: that is a displacement if i is a pointer */
+#define POSTINC_OFFSET
 
 struct symtab;
 void extuse(struct symtab *);

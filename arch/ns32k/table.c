@@ -272,7 +272,7 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 	SAREG|SMEM|SCON,	TWORD,
 	SANY,	TANY,
 		0,	RNULL,
-		"	movd AL,tos\n", },
+		"	ZHAL,tos\n", },
 
 { FUNARG,	FOREFF,
 	SAREG|SMEM,	TBYTE|THALF,
@@ -309,13 +309,13 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 	SAREG|SMEM,	TAREG,
 	SAREG|SMEM|SCON,	TAREG,
 		0,	0,
-		"	ZI AR,AL\n", },
+		"	ZIAR,AL\n", },
 
 { ASSIGN,	FOREFF|INAREG,
 	SAREG,	TAREG,
 	SAREG|SMEM|SCON,	TAREG,
 		0,	RDEST,
-		"	ZI AR,AL\n", },
+		"	ZIAR,AL\n", },
 
 { ASSIGN,	FOREFF|INAREG,
 	SAREG|SMEM,	TAREG,
@@ -400,11 +400,52 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 		NAREG,	RESC1,
 		"	addr ZN(AL),A1\n", },
 
+/* as short as it can be, and quicker than ADDD with a constant */
+{ PLUS,	FOREFF,
+	SAREG,	TWORD,
+	SNEAR,	TWORD,
+		0,	RLEFT,
+		"	addr AR(AL),AL\n", },
+
 { PLUS,	INAREG,
 	SAREG,	TWORD,
 	SDISP,	TWORD,
 		XSL(A),	RESC1,
 		"	addr AR(AL),A1\n", },
+
+/*
+ * Bits of the low half: a shorter constant.
+ */
+{ AND,	INAREG,
+	SAREG|SMEM,	TWORD,
+	SMASK,	TWORD,
+		XSL(A),	RESC1,
+		"	movzZOd AL,A1\n", },
+
+{ AND,	INAREG|FOREFF,
+	SAREG|SMEM,	TWORD,
+	SCLEAR,	TWORD,
+		0,	RLEFT,
+		"	bicZcAL\n", },
+
+{ OR,	INAREG|FOREFF,
+	SAREG|SMEM,	TWORD,
+	SLOW,	TWORD,
+		0,	RLEFT,
+		"	orZO AR,AL\n", },
+
+{ ER,	INAREG|FOREFF,
+	SAREG|SMEM,	TWORD,
+	SLOW,	TWORD,
+		0,	RLEFT,
+		"	xorZO AR,AL\n", },
+
+/* a test of one bit: cbgen() then knows that the result is in F */
+{ AND,	FORCC,
+	SAREG|SMEM,	TAREG,
+	SBIT,	TAREG,
+		0,	RESCC,
+		"	tbitZX\n", },
 
 /*
  * Simple ops (add, sub, and, or, xor)
@@ -500,6 +541,19 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 		0,	RLEFT,
 		"	meid AR,AL\n", },
 
+/* MULD takes 82 clocks; an ADDR with an index 18, and a shift 15 */
+{ MUL,	INAREG,
+	SAREG,	TWORD,
+	SFACTOR,	TWORD,
+		NAREG,	RESC1,
+		"ZY", },
+
+{ MUL,	FOREFF,
+	SAREG,	TWORD,
+	SFACTOR,	TWORD,
+		NAREG,	RLEFT,
+		"ZY	movd A1,AL\n", },
+
 { MUL,	INAREG|FOREFF,
 	SAREG|SMEM,	TWORD,
 	SAREG|SMEM|SCON,	TWORD,
@@ -517,6 +571,19 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 	SAREG|SMEM|SCON,	TBYTE,
 		0,	RLEFT,
 		"	mulb AR,AL\n", },
+
+/* by a power of two: QUOD and REMD take 120 clocks */
+{ DIV,	INAREG,
+	SAREG|SMEM,	TINT,
+	SPOWER,	TINT,
+		XSL(A),	RESC1,
+		"ZmZS	ashd ZE,A1\n", },
+
+{ MOD,	INAREG,
+	SAREG,	TINT,
+	SPOWER,	TINT,
+		NAREG,	RESC1,
+		"	movd AL,A1\n	andd ZG,A1\nZq", },
 
 { DIV,	INAREG|FOREFF,
 	SAREG|SMEM,	TCHAR|TSHORT|TINT,
@@ -657,7 +724,7 @@ REGCALL(USTCALL, INAREG, A, TANY, "ZP", "ZBZF")
 	SANY,	TANY,
 	SAREG|SMEM|SCON,	TAREG,
 		NAREG,	RESC1,
-		"	ZI AR,A1\n", },
+		"	ZIAR,A1\n", },
 
 { OPLTYPE,	INAREG,
 	SANY,	TANY,

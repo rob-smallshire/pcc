@@ -416,6 +416,123 @@ loadpair(NODE *src, NODE *dst)
 	printf(",r%d\n", lo+1);
 }
 
+/*
+ * The number of the bit that is set in v, if it is the only one.
+ */
+static int
+bitnumber(int v)
+{
+	unsigned int u = v;
+	int n;
+
+	if (u == 0 || (u & (u - 1)))
+		return -1;
+	for (n = 0; u >>= 1; n++)
+		;
+	return n;
+}
+
+/*
+ * TBITi numbers the bits of memory from the address on, but those of a
+ * register modulo its length.  The result is in the flag F: see cbgen().
+ */
+static int bittest;
+
+static void
+testbit(NODE *p, int v)
+{
+	int n = bitnumber(p->n_type == CHAR || p->n_type == UCHAR ? v & 255 :
+	    p->n_type == SHORT || p->n_type == USHORT ? v & 65535 : v);
+
+	bittest = 1;
+	if (p->n_op == REG) {
+		printf("%c %d,%s", n < 8 ? 'b' : n < 16 ? 'w' : 'd', n,
+		    rnames[p->n_rval]);
+		return;
+	}
+	printf("b %d,", n & 7);
+	setlval(p, getlval(p) + n / 8);
+	adrput(stdout, p);
+	setlval(p, getlval(p) - n / 8);
+}
+
+/*
+ * Multiply AL by v into A1 in no more than so many instructions, each of
+ * which has A1 multiplied by something so far.  Without p, only tell
+ * whether that is possible.
+ */
+#define MULSTEPS	3
+
+static int
+factor(NODE *p, int v, int steps)
+{
+	static int odd[] = { 3, 5, 9 };
+	unsigned int u = v;
+	int i, s;
+
+	if (u == 1) {
+		if (p)
+			expand(p, 0, "	movd AL,A1\n");
+		return 1;
+	}
+	if (u == 0 || steps-- == 0)
+		return 0;
+	if ((u & 1) == 0) {
+		for (s = 0; (u & 1) == 0; s++)
+			u >>= 1;
+		if (factor(NULL, u, steps) == 0)
+			return 0;
+		if (p) {
+			factor(p, u, steps);
+			if (s == 1)
+				expand(p, 0, "	addd A1,A1\n");
+			else
+				printf("	ashd %d,", s), expand(p, 0, "A1\n");
+		}
+		return 1;
+	}
+	for (i = 0; i < 3; i++)
+		if (u == odd[i]) {
+			if (p)
+				printf("	addr 0("), expand(p, 0, "AL)[AL:"),
+				    printf("%c],", "wdq"[i]),
+				    expand(p, 0, "A1\n");
+			return 1;
+		}
+	for (i = 0; i < 3; i++) {
+		if (u % odd[i] == 0 && factor(NULL, u / odd[i], steps)) {
+			if (p) {
+				factor(p, u / odd[i], steps);
+				printf("	addr 0("), expand(p, 0, "A1)[A1:"),
+				    printf("%c],", "wdq"[i]),
+				    expand(p, 0, "A1\n");
+			}
+			return 1;
+		}
+		/* AL + 2, 4 or 8 times what was in A1 */
+		if ((u - 1) % (2 << i) == 0 &&
+		    factor(NULL, (u - 1) / (2 << i), steps)) {
+			if (p) {
+				factor(p, (u - 1) / (2 << i), steps);
+				printf("	addr 0("), expand(p, 0, "AL)[A1:"),
+				    printf("%c],", "wdq"[i]),
+				    expand(p, 0, "A1\n");
+			}
+			return 1;
+		}
+	}
+	for (i = -1; i < 2; i += 2)
+		if (factor(NULL, u + i, steps)) {
+			if (p) {
+				factor(p, u + i, steps);
+				expand(p, 0, i < 0 ? "	addd AL,A1\n" :
+				    "	subd AL,A1\n");
+			}
+			return 1;
+		}
+	return 0;
+}
+
 void
 zzzcode(NODE *p, int c)
 {
@@ -459,8 +576,72 @@ zzzcode(NODE *p, int c)
 		break;
 
 	case 'I': /* move to a register or memory from the right operand */
-		printf("mov%s%c", isquick(getlr(p, 'R')) ? "q" : "",
-		    lenchar(p->n_type));
+	case 'H': /* from the left */
+		l = getlr(p, c == 'I' ? 'R' : 'L');
+		/* ADDR @N is three bytes shorter than MOVD N, or two */
+		if (l->n_op == ICON && lenchar(p->n_type) == 'd' &&
+		    convalue(l) > 7 && convalue(l) < 8192)
+			printf("addr @");
+		else
+			printf("mov%s%c ", isquick(l) ? "q" : "",
+			    lenchar(p->n_type));
+		break;
+
+	case 'O': /* length that has the bits of a constant */
+		printf("%c", convalue(getlr(p, 'R')) & ~255 ? 'w' : 'b');
+		break;
+
+	case 'c': /* length, and which bits to clear */
+		sz = ~convalue(getlr(p, 'R'));
+		printf("%c %d,", sz & ~255 ? 'w' : 'b', sz);
+		break;
+
+	case 'X': /* test a bit */
+		testbit(getlr(p, 'L'), convalue(getlr(p, 'R')));
+		break;
+
+	case 'S': /* round towards zero, before a shift */
+		lab = getlab2();
+		expand(p, 0, "	cmpqd 0,A1\n");
+		cbgen(LE, lab);
+		sz = convalue(getlr(p, 'R')) - 1;
+		if (sz < 8)
+			printf("	addqd %d,", sz);
+		else
+			printf("	addr %d", sz), expand(p, 0, "(A1),");
+		expand(p, 0, "A1\n");
+		deflab(lab);
+		break;
+
+	case 'E': /* shift right to divide by a power of two */
+		printf("%d", -bitnumber(convalue(getlr(p, 'R'))));
+		break;
+
+	case 'G': /* mask for the remainder */
+		printf("%d", convalue(getlr(p, 'R')) - 1);
+		break;
+
+	case 'q': /* the remainder of a negative number */
+		lab = getlab2();
+		expand(p, 0, "	cmpqd 0,AL\n");
+		cbgen(LE, lab);
+		expand(p, 0, "	cmpqd 0,A1\n");
+		cbgen(EQ, lab);
+		expand(p, 0, "	addr ZN(A1),A1\n");
+		deflab(lab);
+		break;
+
+	case 'm': /* move the left operand to where the result will be */
+		l = getlr(p, 'L');
+		if (l->n_op != REG || regno(l) != regno(getlr(p, '1')))
+			expand(p, 0, "	movd AL,A1\n");
+		break;
+
+	case 'Y': /* multiply by a constant */
+		sz = convalue(getlr(p, 'R'));
+		for (lab = 1; factor(NULL, sz, lab) == 0; lab++)
+			;
+		factor(p, sz, lab);
 		break;
 
 	case 'T': /* set a double word to the truth of a compare */
@@ -622,8 +803,15 @@ adrput(FILE *io, NODE *p)
 
 	case OREG:
 		r = p->n_rval;
-		if (p->n_name[0])
-			comperr("adrput: name in oreg");
+		if (p->n_name[0]) {
+			/* with an index: see myormake() */
+			fprintf(io, "%s", p->n_name);
+			if (getlval(p))
+				fprintf(io, "%+d", (int)getlval(p));
+			fprintf(io, "[%s:%c]", rnames[R2UPK2(r)],
+			    "bwdq"[R2UPK3(r)]);
+			return;
+		}
 		fprintf(io, "%d", (int)getlval(p));
 		if (R2TEST(r))
 			fprintf(io, "(%s)[%s:%c]", rnames[R2UPK1(r)],
@@ -655,6 +843,11 @@ cbgen(int o, int lab)
 {
 	if (o < EQ || o > UGT)
 		comperr("bad conditional branch: %s", opst[o]);
+	if (bittest) {
+		bittest = 0;
+		printf("	%s " LABFMT "\n", o == EQ ? "bfc" : "bfs", lab);
+		return;
+	}
 	printf("	%s " LABFMT "\n", ccbranches[o-EQ], lab);
 }
 
@@ -875,6 +1068,169 @@ fixaddrs(NODE *p, int iscall)
 		fixaddrs(p->n_left, callop(o));
 }
 
+static int
+constant(NODE *p)
+{
+	return p->n_op == ICON && p->n_name[0] == '\0';
+}
+
+/*
+ * If p is a sum with a constant, return the rest and add that to *cp.
+ */
+static NODE *
+unsum(NODE *p, int *cp)
+{
+	NODE *l;
+
+	if ((p->n_op != PLUS && p->n_op != MINUS) || !constant(p->n_right) ||
+	    tlen(p) != 4 || tlen(p->n_left) != 4)
+		return p;
+	*cp += p->n_op == PLUS ? convalue(p->n_right) : -convalue(p->n_right);
+	l = p->n_left;
+	nfree(p->n_right);
+	nfree(p);
+	return l;
+}
+
+/*
+ * The least and greatest numbers of a type shorter than INT.
+ */
+static int
+within(int v, TWORD t)
+{
+	switch (t) {
+	case CHAR: return v >= -128 && v <= 127;
+	case UCHAR: return v >= 0 && v <= 255;
+	case SHORT: return v >= -32768 && v <= 32767;
+	case USHORT: return v >= 0 && v <= 65535;
+	}
+	return 0;
+}
+
+/*
+ * Make trees that suit the instructions.  This is before registers are
+ * assigned.
+ */
+static void
+improve(NODE *p, void *arg)
+{
+	NODE *l, *r;
+	TWORD t;
+	int c, k;
+
+	/* constants on the right */
+	if (p->n_op >= EQ && p->n_op <= UGT && constant(p->n_left) &&
+	    !constant(p->n_right)) {
+		static int mirror[] = { EQ, NE, GE, GT, LE, LT, UGE, UGT, ULE, ULT };
+
+		l = p->n_left;
+		p->n_left = p->n_right;
+		p->n_right = l;
+		p->n_op = mirror[p->n_op - EQ];
+	}
+
+	switch (p->n_op) {
+	case EQ:
+	case NE:
+		/* x - 1 == 0 is x == 1, though it overflows */
+		if (constant(p->n_right) && tlen(p->n_left) == 4) {
+			c = 0;
+			while ((l = unsum(p->n_left, &c)) != p->n_left)
+				p->n_left = l;
+			if (c)
+				setlval(p->n_right,
+				    (int)((unsigned)convalue(p->n_right) - c));
+		}
+		/* FALLTHROUGH */
+	case LE:
+	case LT:
+	case GE:
+	case GT:
+	case ULE:
+	case ULT:
+	case UGE:
+	case UGT:
+		l = p->n_left;
+		r = p->n_right;
+		/* test bits of a byte as a byte */
+		if (l->n_op == AND && l->n_left->n_op == SCONV &&
+		    constant(l->n_right) && constant(r) && getlval(r) == 0 &&
+		    (p->n_op == EQ || p->n_op == NE)) {
+			t = l->n_left->n_left->n_type;
+			if (t < CHAR || t > USHORT ||
+			    !within(convalue(l->n_right), t))
+				break;
+			l->n_left = nfree(l->n_left);
+			l->n_type = l->n_right->n_type = r->n_type = t;
+			break;
+		}
+		/* compare bytes as bytes, without widening them */
+		if (l->n_op != SCONV || tlen(l) != 4)
+			break;
+		t = l->n_left->n_type;
+		if (t < CHAR || t > USHORT)
+			break;
+		if (constant(r)) {
+			if (!within(convalue(r), t))
+				break;
+		} else if (r->n_op != SCONV || tlen(r) != 4 ||
+		    r->n_left->n_type != t)
+			break;
+		if (ISUNSIGNED(t)) {
+			if (p->n_op >= LE && p->n_op <= GT)
+				p->n_op += ULE - LE;
+		} else if (p->n_op >= ULE)
+			break;
+		p->n_left = nfree(l);
+		if (r->n_op == SCONV)
+			p->n_right = nfree(r);
+		else
+			r->n_type = t;
+		break;
+
+	case PLUS:
+		if (tlen(p) != 4 || constant(p->n_right))
+			break;
+		/* p + (i + 1) * 4 is p + i * 4 + 4: a displacement */
+		c = 0;
+		l = p->n_left;
+		if ((l->n_op == LS || l->n_op == MUL) && constant(l->n_right) &&
+		    p->n_right->n_op != LS && p->n_right->n_op != MUL) {
+			p->n_left = p->n_right;
+			p->n_right = l;
+		}
+		r = p->n_right;
+		if ((r->n_op == LS || r->n_op == MUL) && constant(r->n_right) &&
+		    (r->n_type == INT || r->n_type == UNSIGNED)) {
+			r->n_left = unsum(r->n_left, &c);
+			k = convalue(r->n_right);
+			c = r->n_op == LS ? (unsigned)c << k : (unsigned)c * k;
+			/* and i * 12 is i * 3 * 4: an index */
+			if (r->n_op == MUL && k > 0 && (k & 1) == 0) {
+				for (t = 0; (k & 1) == 0 && t < 3; t++)
+					k >>= 1;
+				if (factor(NULL, k, MULSTEPS)) {
+					setlval(r->n_right, k);
+					p->n_right = mkbinode(LS, r,
+					    mklnode(ICON, t, 0, INT),
+					    r->n_type);
+				}
+			}
+		} else
+			p->n_right = unsum(r, &c);
+		l = p->n_left;
+		if (l->n_op == PLUS || l->n_op == MINUS)
+			if (l->n_left->n_op != REG)
+				p->n_left = unsum(l, &c);
+		if (c) {
+			p->n_left = mkbinode(PLUS, p->n_left, p->n_right,
+			    p->n_type);
+			p->n_right = mklnode(ICON, c, 0, INT);
+		}
+		break;
+	}
+}
+
 /*
  * Is it an operand that an instruction can use where it is, in memory or
  * in a register?
@@ -926,6 +1282,7 @@ myreader(struct interpass *ipole)
 			continue;
 		walkf(ip->ip_node, fixcalls, 0);
 		walkf(ip->ip_node, floatorder, 0);
+		walkf(ip->ip_node, improve, 0);
 		fixaddrs(ip->ip_node, 0);
 		walkf(ip->ip_node, countnode, 0);
 	}
@@ -1029,6 +1386,27 @@ special(NODE *p, int shape)
 	case SDISP:
 		return p->n_op == ICON && p->n_name[0] == '\0' &&
 		    notoff(0, 0, convalue(p), NULL) == 0 ? SRDIR : SRNOPE;
+	case SNEAR:
+		return p->n_op == ICON && p->n_name[0] == '\0' &&
+		    convalue(p) >= -8192 && convalue(p) < 8192 ?
+		    SRDIR : SRNOPE;
+	case SBIT:
+	case SPOWER:
+		return p->n_op == ICON && p->n_name[0] == '\0' &&
+		    bitnumber(convalue(p)) >= 0 &&
+		    (shape == SBIT || convalue(p) > 1) ? SRDIR : SRNOPE;
+	case SMASK:
+		return p->n_op == ICON && p->n_name[0] == '\0' &&
+		    (convalue(p) == 255 || convalue(p) == 65535) ?
+		    SRDIR : SRNOPE;
+	case SLOW:
+	case SCLEAR:
+		return p->n_op == ICON && p->n_name[0] == '\0' &&
+		    ((shape == SLOW ? convalue(p) : ~convalue(p)) & ~65535)
+		    == 0 ? SRDIR : SRNOPE;
+	case SFACTOR:
+		return p->n_op == ICON && p->n_name[0] == '\0' &&
+		    factor(NULL, convalue(p), MULSTEPS) ? SRDIR : SRNOPE;
 	case SMQUICK:
 		if (p->n_op == ICON && p->n_name[0] == '\0' &&
 		    getlval(p) >= -7 && getlval(p) <= 8)

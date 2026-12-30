@@ -684,7 +684,18 @@ static P1ND *
 rewincop(P1ND *p1, P1ND *p2, int op)
 {
 	P1ND *t, *r;
-		
+
+#ifdef POSTINC_OFFSET
+	/* a variable in a register needn't be copied: (l += r, l - r) */
+	if (p1->n_op == TEMP && p2->n_op == ICON &&
+	    (op == PLUSEQ || op == MINUSEQ) &&
+	    (ISPTR(p1->n_type) || p1->n_type == INT || p1->n_type == UNSIGNED)) {
+		t = p1tcopy(p1);
+		r = buildtree(op, p1, eve(p1tcopy(p2)));
+		t = buildtree(op == PLUSEQ ? MINUS : PLUS, t, eve(p2));
+		return buildtree(COMOP, r, t);
+	}
+#endif
 	t = cstknode(p1->n_type, p1->n_df, p1->pss);
 	r = buildtree(ASSIGN, p1tcopy(t), p1tcopy(p1));
 	r = buildtree(COMOP, r, buildtree(op, p1, eve(p2)));

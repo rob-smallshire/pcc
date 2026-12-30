@@ -61,11 +61,68 @@ scaled(NODE *p)
 }
 
 /*
- * Turn a UMUL-referenced node into OREG: disp(Rn) or 0(Rn)[Rm:size].
+ * The parts of an address with an index: disp(Rn)[Rm:size], or
+ * symbol[Rm:size].  The displacement may be outside the sum, or added to
+ * the base.
+ */
+struct address {
+	NODE *base, *index;
+	int shift;
+	CONSZ disp;
+};
+
+static NODE *
+strip(NODE *p, struct address *a)
+{
+	if ((p->n_op == PLUS || p->n_op == MINUS) &&
+	    p->n_right->n_op == ICON && p->n_right->n_name[0] == '\0') {
+		if (p->n_op == PLUS)
+			a->disp += getlval(p->n_right);
+		else
+			a->disp -= getlval(p->n_right);
+		return p->n_left;
+	}
+	return p;
+}
+
+static int
+indexed(NODE *p, struct address *a)
+{
+	NODE *l, *r;
+
+	a->disp = 0;
+	p = strip(p, a);
+	if (p->n_op != PLUS || p->n_right->n_op == ICON)
+		return 0;
+	l = p->n_left;
+	r = p->n_right;
+	if (scaled(l) || (r->n_op == ADDROF && !scaled(r)))
+		l = r, r = p->n_left;
+	if (tlen(l) != 4 || tlen(r) != 4)
+		return 0;
+	if ((a->shift = scaled(r)) != 0)
+		r = r->n_left;
+	l = strip(l, a);
+	if (isreg(r) && r->n_op == REG && regno(r) >= FP)
+		return 0;
+	if (l->n_op == ADDROF && (l->n_left->n_op != NAME ||
+	    l->n_left->n_name[0] == FTNMARK))
+		return 0;
+	a->disp = (int)a->disp;
+	if (notoff(0, 0, a->disp, NULL))
+		return 0;
+	a->base = l;
+	a->index = r;
+	return 1;
+}
+
+/*
+ * Turn a UMUL-referenced node into OREG: disp(Rn), or one with an index.
  */
 void
 offstar(NODE *p, int shape)
 {
+	struct address a;
 	NODE *l, *r;
 
 #ifdef PCC_DEBUG
@@ -78,6 +135,14 @@ offstar(NODE *p, int shape)
 	if (isreg(p))
 		return; /* Is already OREG */
 
+	if (indexed(p, &a)) {
+		if (isreg(a.base) == 0 && a.base->n_op != ADDROF)
+			(void)geninsn(a.base, INAREG);
+		if (isreg(a.index) == 0)
+			(void)geninsn(a.index, INAREG);
+		/* Converted in myormake() */
+		return;
+	}
 	if (p->n_op == PLUS || p->n_op == MINUS) {
 		l = p->n_left;
 		r = p->n_right;
@@ -88,42 +153,38 @@ offstar(NODE *p, int shape)
 			/* Converted in ormake() */
 			return;
 		}
-		if (p->n_op == PLUS && scaled(r)) {
-			if (isreg(l) == 0)
-				(void)geninsn(l, INAREG);
-			if (isreg(r->n_left) == 0)
-				(void)geninsn(r->n_left, INAREG);
-			/* Converted in myormake() */
-			return;
-		}
 	}
 	(void)geninsn(p, INAREG);
 }
 
 /*
  * Do the actual conversion of offstar-found OREGs into real OREGs.
+ * A symbol with an index has the frame pointer as its base, see adrput().
  */
 void
 myormake(NODE *q)
 {
-	NODE *p, *r;
-	int sh;
+	struct address a;
+	NODE *p = q->n_left;
+	char *name = "";
+	int base = FPREG;
 
 	if (x2debug)
 		printf("myormake(%p)\n", q);
 
-	p = q->n_left;
-	if (p->n_op != PLUS)
+	if (indexed(p, &a) == 0 || a.index->n_op != REG)
 		return;
-	r = p->n_right;
-	if ((sh = scaled(r)) == 0)
-		return;
-	if (p->n_left->n_op != REG || r->n_left->n_op != REG)
+	if (a.base->n_op == ADDROF) {
+		name = a.base->n_left->n_name;
+		a.disp += getlval(a.base->n_left);
+	} else if (a.base->n_op == REG)
+		base = a.base->n_rval;
+	else
 		return;
 	q->n_op = OREG;
-	setlval(q, 0);
-	q->n_name = "";
-	q->n_rval = R2PACK(p->n_left->n_rval, r->n_left->n_rval, sh);
+	setlval(q, a.disp);
+	q->n_name = name;
+	q->n_rval = R2PACK(base, a.index->n_rval, a.shift);
 	tfree(p);
 }
 
