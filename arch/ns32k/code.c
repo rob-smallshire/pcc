@@ -130,14 +130,13 @@ marked(unsigned int h, int mark)
 /*
  * Small static functions, by the hashes of their names, are taken for inline
  * ones: a call costs as much as some 15 instructions.  And so are larger ones
- * that are called at one place only.
+ * that are called at one place only.  But a function that is called often would
+ * make its callers large, and pcc1 run out of memory on Panos.
  */
-#ifndef SMALLBODY
 #define	SMALLBODY	40	/* tokens */
-#endif
-#ifndef ONCEBODY
-#define	ONCEBODY	120
-#endif
+#define	TINYBODY	12	/* no larger than a call */
+#define	ALLBODIES	200	/* of one function, at all its calls */
+#define	ONCEBODY	120	/* of one that is called once */
 #define	USEHASH		4096	/* a power of two */
 #define	MAXSMALL	1000	/* functions */
 static unsigned int *smallftn;
@@ -178,13 +177,13 @@ target_prescan(void)
 	int c, n, quote = 0, braces = 0, parens = 0, isstatic = 0, big = 0;
 	int tokens = 0, i;
 	char word[16];
-	unsigned char *uses, *large;	/* 2 is many */
+	unsigned char *uses, *size;
 
 	if (fseek(fp, 0L, SEEK_SET) != 0)
 		return;		/* not a file */
 	namebits = xcalloc(NAMEBITS/8, 1);
 	uses = xcalloc(USEHASH, 1);
-	large = xcalloc(MAXSMALL, 1);
+	size = xcalloc(MAXSMALL, 1);
 	c = getc(fp);
 	while (c != EOF) {
 		if (c >= '0' && c <= '9') {
@@ -219,7 +218,7 @@ target_prescan(void)
 			    (c == ';' && braces == 0)) {
 				if (c == '}' && name && isstatic && !big &&
 				    tokens <= ONCEBODY && nsmall < MAXSMALL) {
-					large[nsmall] = tokens > SMALLBODY;
+					size[nsmall] = tokens;
 					addsmall(name);
 				}
 				name = isstatic = big = parens = 0;
@@ -243,7 +242,7 @@ target_prescan(void)
 			marked(h, 1);
 		if (quote)
 			continue;
-		if (braces && uses[h & (USEHASH-1)] < 2)
+		if (braces && uses[h & (USEHASH-1)] < 255)
 			uses[h & (USEHASH-1)]++;
 		tokens++;
 		if (strcmp(word, "static") == 0) {
@@ -256,13 +255,16 @@ target_prescan(void)
 		else if (c == '(' && braces == 0 && parens == 0 && name == 0)
 			name = h;
 	}
-	for (i = n = 0; i < nsmall; i++)
-		if (!large[i] || (uses[smallftn[i] & (USEHASH-1)] < 2 &&
-		    !marked(smallftn[i], 0)))
+	for (i = n = 0; i < nsmall; i++) {
+		c = uses[smallftn[i] & (USEHASH-1)];
+		if (size[i] <= TINYBODY ||
+		    (size[i] <= SMALLBODY && size[i] * c <= ALLBODIES) ||
+		    (c < 2 && !marked(smallftn[i], 0)))
 			smallftn[n++] = smallftn[i];
+	}
 	nsmall = n;
 	free(uses);
-	free(large);
+	free(size);
 	clearerr(fp);
 	rewind(fp);
 }
