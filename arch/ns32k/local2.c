@@ -1198,6 +1198,37 @@ same_size(NODE *p, TWORD t)
 	    (o == TEMP || o == REG || o == NAME || o == OREG || o == UMUL);
 }
 
+#define	fieldmask(n)	((n) >= 32 ? ~0U : (1U << (n)) - 1)
+
+/*
+ * Whether p takes an unsigned field from a word, as (x << a) >> b.
+ * Return the word and how far up the field is.
+ */
+static NODE *
+isfield(NODE *p, int *off)
+{
+	NODE *l = p->n_left;
+	int a, b;
+
+	if (p->n_op != RS || p->n_type != UNSIGNED || !constant(p->n_right) ||
+	    l->n_op != LS || !constant(l->n_right) || tlen(l) != 4)
+		return NULL;
+	a = convalue(l->n_right);
+	b = convalue(p->n_right);
+	if (a < 0 || b < a || b > 31)
+		return NULL;
+	*off = b - a;
+	return l->n_left;
+}
+
+static int
+opposite(int o)
+{
+	static int ops[] = { NE, EQ, GT, GE, LT, LE, UGT, UGE, ULT, ULE };
+
+	return ops[o - EQ];
+}
+
 /*
  * Make trees that suit the instructions.  This is before registers are
  * assigned.
@@ -1221,10 +1252,30 @@ improve(NODE *p, void *arg)
 	}
 
 	switch (p->n_op) {
+	case RS:
+		/* (x << 24) >> 24 is a mask */
+		if ((l = isfield(p, &c)) != NULL && c == 0) {
+			k = 32 - convalue(p->n_right);
+			nfree(p->n_left->n_right);
+			nfree(p->n_left);
+			p->n_op = AND;
+			p->n_left = l;
+			setlval(p->n_right, fieldmask(k));
+		}
+		break;
+
 	case ASSIGN:
 		/* a short sum needs no more than the short operands */
 		t = p->n_left->n_type;
 		r = p->n_right;
+		/* and a widened byte is stored as it was */
+		if (t >= CHAR && t <= USHORT && r->n_op == SCONV &&
+		    r->n_type == t && same_size(r->n_left, t)) {
+			r = nfree(r);
+			p->n_right = nfree(r);
+			p->n_right->n_type = t;
+			break;
+		}
 		if (t < CHAR || t > USHORT || r->n_op != SCONV ||
 		    r->n_type != t)
 			break;
@@ -1269,6 +1320,67 @@ improve(NODE *p, void *arg)
 
 	case EQ:
 	case NE:
+		/* only the bits matter */
+		while (constant(p->n_right) && (l = p->n_left)->n_op == SCONV &&
+		    tlen(l) == 4 && tlen(l->n_left) == 4 &&
+		    !ISFP(l->n_type) && !ISFP(l->n_left->n_type))
+			p->n_left = nfree(l);
+		/* compare a field where it is, with a mask */
+		if (constant(p->n_right) &&
+		    (l = isfield(p->n_left, &c)) != NULL) {
+			r = p->n_left;
+			k = 32 - convalue(r->n_right);
+			if (((unsigned)convalue(p->n_right) & ~fieldmask(k)) == 0) {
+				nfree(r->n_left->n_right);
+				nfree(r->n_left);
+				r->n_op = AND;
+				r->n_left = l;
+				setlval(r->n_right, (int)(fieldmask(k) << c));
+				r->n_right->n_type = UNSIGNED;
+				setlval(p->n_right,
+				    (int)((unsigned)convalue(p->n_right) << c));
+			}
+		}
+		/* is the result of a comparison true or false? */
+		if (constant(p->n_right) && (c = convalue(p->n_right),
+		    c == 0 || c == 1)) {
+			l = p->n_left;
+			while (l->n_op == SCONV && !ISFP(l->n_type))
+				l = l->n_left;
+			if (l->n_op >= EQ && l->n_op <= UGT) {
+				k = l->n_op;
+				if ((p->n_op == NE) == c)
+					k = opposite(k);
+				while (p->n_left != l)
+					p->n_left = nfree(p->n_left);
+				nfree(p->n_right);
+				p->n_left = l->n_left;
+				p->n_right = l->n_right;
+				p->n_op = k;
+				nfree(l);
+				improve(p, arg);
+				break;
+			}
+		}
+		/* one bit that is set isn't clear */
+		l = p->n_left;
+		if (l->n_op == AND && constant(l->n_right) &&
+		    constant(p->n_right) && tlen(l) == 4) {
+			k = convalue(l->n_right);
+			c = convalue(p->n_right);
+			if (k != 0 && c == k && (k & (k - 1)) == 0) {
+				setlval(p->n_right, c = 0);
+				p->n_op = p->n_op == EQ ? NE : EQ;
+			}
+			/* the low byte is enough */
+			if (k > 0 && k < 128 && c >= 0 && c < 128 &&
+			    (k & (k - 1)) != 0 && (l->n_left->n_op == TEMP ||
+			    l->n_left->n_op == UMUL)) {
+				l->n_type = l->n_left->n_type = UCHAR;
+				l->n_right->n_type = p->n_right->n_type = UCHAR;
+				break;
+			}
+		}
 		/* x - 1 == 0 is x == 1, though it overflows */
 		if (constant(p->n_right) && tlen(p->n_left) == 4) {
 			c = 0;
@@ -1406,6 +1518,184 @@ floatorder(NODE *p, void *arg)
 	}
 }
 
+/*
+ * An argument is in memory already, and is loaded into a register at the
+ * start.  If it is used so little that this doesn't pay, use it where it is:
+ * once, or twice if a call comes before, for which the register must be
+ * saved and restored.  That is for arguments that are never changed.
+ */
+struct arguse {
+	NODE *home;		/* where it is, or NULL if it must stay */
+	struct interpass *load;
+	int uses, calls;
+};
+static struct arguse *arguses;
+static int firsttemp, lasttemp, inloop, ncalls;
+
+static struct arguse *
+arguse(NODE *p)
+{
+	return p->n_op == TEMP && regno(p) >= firsttemp &&
+	    regno(p) < lasttemp && arguses[regno(p) - firsttemp].home ?
+	    &arguses[regno(p) - firsttemp] : NULL;
+}
+
+static void
+countuse(NODE *p, void *arg)
+{
+	struct arguse *a;
+	int o = p->n_op;
+
+	if ((a = arguse(p)) != NULL) {
+		a->uses += inloop ? 10 : 1;
+		a->calls = ncalls;
+		if (tlen(p) != tlen(a->home) ||
+		    ISFP(p->n_type) != ISFP(a->home->n_type))
+			a->uses = 1000;
+	}
+	if ((o == ASSIGN || o == ADDROF || asgop(o)) &&
+	    (a = arguse(p->n_left)) != NULL)
+		a->uses = 1000;
+}
+
+static void
+countall(NODE *p, void *arg)
+{
+	struct arguse *a;
+
+	if ((a = arguse(p)) != NULL)
+		a->uses = 1000;
+}
+
+static void
+usehome(NODE *p, void *arg)
+{
+	struct arguse *a;
+	TWORD t = p->n_type;
+	NODE *q;
+
+	if ((a = arguse(p)) != NULL) {
+		q = tcopy(a->home);
+		*p = *q;
+		p->n_type = t;
+		nfree(q);
+	}
+}
+
+static void
+countcall(NODE *p, void *arg)
+{
+	if (callop(p->n_op))
+		ncalls++;
+}
+
+static void
+argsathome(struct interpass *ipole)
+{
+	extern struct p2env p2env;
+	struct interpass *ip, *first;
+	struct arguse *a;
+	NODE *p, *l;
+	int lowlabel = p2env.ipp->ip_lblnum;
+	int nlabels = p2env.epp->ip_lblnum - lowlabel;
+	int *where, n, i;
+	char *depth;
+
+	firsttemp = p2env.ipp->ip_tmpnum;
+	lasttemp = p2env.epp->ip_tmpnum;
+	first = DLIST_NEXT(ipole, qelem);
+	while (first != ipole && first->type != IP_DEFLAB)
+		first = DLIST_NEXT(first, qelem);
+	if (!xtemps || lasttemp == firsttemp || first == ipole)
+		return;
+	arguses = tmpcalloc((lasttemp - firsttemp) * sizeof(struct arguse));
+	n = 0;
+	for (ip = DLIST_NEXT(first, qelem); ip != ipole && ip->type == IP_NODE;
+	    ip = DLIST_NEXT(ip, qelem)) {
+		p = ip->ip_node;
+		if (p->n_op != ASSIGN || p->n_left->n_op != TEMP)
+			continue;
+		l = p->n_right;
+		if (l->n_op == UMUL && l->n_left->n_op == PLUS &&
+		    l->n_left->n_right->n_op == ICON &&
+		    l->n_left->n_right->n_name[0] == '\0')
+			l = l->n_left->n_left;
+		if ((l->n_op != REG || l == p->n_right) && l->n_op != OREG)
+			continue;
+		if (regno(l) != FPREG || tlen(p->n_left) != tlen(p->n_right) ||
+		    regno(p->n_left) < firsttemp ||
+		    regno(p->n_left) >= lasttemp)
+			continue;
+		a = &arguses[regno(p->n_left) - firsttemp];
+		if (a->load) {		/* set twice */
+			a->uses = 1000;
+			continue;
+		}
+		a->home = p->n_right;
+		a->load = ip;
+		n++;
+	}
+	if (n == 0)
+		return;
+
+	/* a jump back makes a loop of what is between */
+	where = tmpcalloc(nlabels * sizeof(int));
+	n = 1;
+	DLIST_FOREACH(ip, ipole, qelem) {
+		n++;
+		if (ip->type == IP_DEFLAB && ip->ip_lbl >= lowlabel &&
+		    ip->ip_lbl < lowlabel + nlabels)
+			where[ip->ip_lbl - lowlabel] = n;
+	}
+	depth = tmpcalloc(n + 2);
+	n = 1;
+	DLIST_FOREACH(ip, ipole, qelem) {
+		n++;
+		if (ip->type != IP_NODE)
+			continue;
+		p = ip->ip_node;
+		if (p->n_op == GOTO)
+			p = p->n_left;
+		else if (p->n_op == CBRANCH)
+			p = p->n_right;
+		else
+			continue;
+		if (p->n_op != ICON || (i = getlval(p) - lowlabel) < 0 ||
+		    i >= nlabels || where[i] == 0)
+			continue;
+		for (i = where[i]; i <= n; i++)
+			depth[i] = 1;
+	}
+
+	n = 1;
+	ncalls = 0;
+	DLIST_FOREACH(ip, ipole, qelem) {
+		n++;
+		if (ip->type != IP_NODE)
+			continue;
+		inloop = depth[n];
+		p = ip->ip_node;
+		if (p->n_op == ASSIGN && (a = arguse(p->n_left)) != NULL &&
+		    a->load == ip)
+			continue;
+		walkf(p, p->n_op == XASM ? countall : countuse, 0);
+		walkf(p, countcall, 0);
+	}
+	for (i = 0; i < lasttemp - firsttemp; i++) {
+		a = &arguses[i];
+		if (a->load && a->uses > (a->calls ? 2 : 1))
+			a->home = NULL;
+		if (a->home)
+			DLIST_REMOVE(a->load, qelem);
+	}
+	DLIST_FOREACH(ip, ipole, qelem)
+		if (ip->type == IP_NODE)
+			walkf(ip->ip_node, usehome, 0);
+	for (i = 0; i < lasttemp - firsttemp; i++)
+		if (arguses[i].home)
+			tfree(arguses[i].load->ip_node);
+}
+
 void
 myreader(struct interpass *ipole)
 {
@@ -1424,6 +1714,7 @@ myreader(struct interpass *ipole)
 		walkf(ip->ip_node, countnode, 0);
 	}
 	faraway = nnodes > 32767 / NODEBYTES;
+	argsathome(ipole);
 	if (x2debug)
 		printip(ipole);
 }
@@ -1435,8 +1726,14 @@ mycanon(NODE *p)
 }
 
 void
-myoptim(struct interpass *ip)
+myoptim(struct interpass *ipole)
 {
+	struct interpass *ip;
+
+	/* again, as statements were put together */
+	DLIST_FOREACH(ip, ipole, qelem)
+		if (ip->type == IP_NODE)
+			walkf(ip->ip_node, improve, 0);
 }
 
 void

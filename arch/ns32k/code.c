@@ -104,11 +104,28 @@ extuse(struct symtab *sp)
 /*
  * Look for names in the source that aren't followed by a parenthesis, before
  * it is compiled.  Of the names of functions these are the ones whose
- * address may be taken.  There is a bit for each of so many hash values, so
+ * address may be taken.  There are three bits for each of so many hash values, so
  * other names may be taken for them, which does no harm.
  */
 #define	NAMEBITS	32768
+#define	NAMEHASHES	3
 static unsigned char *namebits;
+
+/*
+ * Mark the name with the hash h, or tell whether it has all of its marks.
+ */
+static int
+marked(unsigned int h, int mark)
+{
+	int i;
+
+	for (i = 0; i < NAMEHASHES; i++, h = h / 32768 + h * 31 + 1)
+		if (mark)
+			namebits[h % NAMEBITS / 8] |= 1 << h % 8;
+		else if ((namebits[h % NAMEBITS / 8] & 1 << h % 8) == 0)
+			return 0;
+	return 1;
+}
 
 void
 target_prescan(void)
@@ -138,7 +155,7 @@ target_prescan(void)
 		while (c == ' ' || c == '\t' || c == '\n' || c == '\r')
 			c = getc(fp);
 		if (c != '(')
-			namebits[h % NAMEBITS / 8] |= 1 << h % 8;
+			marked(h, 1);
 	}
 	clearerr(fp);
 	rewind(fp);
@@ -159,7 +176,7 @@ isnear(struct symtab *sp)
 		sp->sflags |= namebits != NULL && sp->sclass == STATIC &&
 		    sp->slevel == 0 && ISFTN(sp->stype) && sp->sdf != NULL &&
 		    sp->sdf->dlst != 0 && pr_argwords(sp->sdf->dlst) >= 0 &&
-		    (namebits[h % NAMEBITS / 8] & 1 << h % 8) == 0 &&
+		    !marked(h, 0) &&
 		    !farattr(sp) && sp->sname[0] != 0 ? STARGET1 : STARGET2;
 	}
 	return (sp->sflags & STARGET1) != 0;
