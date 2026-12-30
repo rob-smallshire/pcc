@@ -181,6 +181,7 @@ struct genlist {
 
        P1ND *bdty(int op, ...);
 static void fend(void);
+static int hidden(char *name, int add);
 static void fundef(P1ND *tp, P1ND *p);
 static void olddecl(P1ND *p, P1ND *a);
 static struct symtab *init_declarator(P1ND *tn, P1ND *p, int assign, P1ND *a,
@@ -1711,6 +1712,8 @@ init_declarator(P1ND *tn, P1ND *p, int assign, P1ND *a, char *as)
 
 	if (fun_inline && ISFTN(p->n_type))
 		sp->sflags |= SINLINE;
+	if (blevel > 0 && ISFTN(p->n_type))
+		hidden(sp->sname, 1);	/* declared in a function */
 
 	if (!ISFTN(p->n_type)) {
 		if (assign) {
@@ -1846,6 +1849,32 @@ listfw(P1ND *p, P1ND * (*f)(P1ND *))
 
 
 /*
+ * Remember the name of a function that is called without a declaration, or
+ * declared in another, or tell whether it was.  Its symbol is gone after the
+ * function that calls it.
+ */
+static int
+hidden(char *name, int add)
+{
+	static struct impname {
+		struct impname *next;
+		char *name;
+	} *names;
+	struct impname *w;
+
+	for (w = names; w; w = w->next)
+		if (strcmp(w->name, name) == 0)
+			return 1;
+	if (add) {
+		w = permalloc(sizeof(struct impname));
+		w->name = name;
+		w->next = names;
+		names = w;
+	}
+	return 0;
+}
+
+/*
  * Declare a function.
  */
 static void
@@ -1896,8 +1925,15 @@ fundef(P1ND *tp, P1ND *p)
 		if (! strcmp(s->sname,"main")) 
 			uerror("cannot inline main()");
 
-		if (class == STATIC && (s->sflags & SINLINE) == 0)
-			inline_ref(s); /* may have been called before */
+		if (class == STATIC && (s->sflags & SINLINE) == 0) {
+			/* may have been called before */
+			int sc = s->sclass;
+
+			if (sc == SNULL && hidden(s->sname, 0))
+				s->sclass = STATIC;
+			inline_ref(s);
+			s->sclass = sc;
+		}
 		s->sflags |= SINLINE;
 		inline_start(s, class);
 		if (class == EXTERN)
@@ -2371,6 +2407,7 @@ eve(P1ND *p)
 				p1->n_sp = sp;
 				p1->n_ap = NULL;
 				defid(p1, EXTERN);
+				hidden(sp->sname, 1);
 			}
 			p1nfree(p1);
 #ifdef GCC_COMPAT
