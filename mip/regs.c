@@ -133,7 +133,7 @@ typedef struct regw {
 	int r_color;		/* final node color */
 	struct regw *r_onlist;	/* which work list this node belongs to */
 	MOVL *r_moveList;	/* moves associated with this node */
-	int nodnum;		/* Human-readable node number */
+	int nodnum;		/* node number, for edgeslot() too */
 } REGW;
 
 /*
@@ -186,8 +186,8 @@ newblock(NODE *p)
 	nb = &nblock[regno(p)];
 	if (nb->link.q_forw == 0) {
 		DLIST_INSERT_AFTER(&initial, nb, link);
-#ifdef PCC_DEBUG
 		ASGNUM(nb) = regno(p);
+#ifdef PCC_DEBUG
 		RDEBUG(("Adding longtime %d for tmp %d\n",
 		    nb->nodnum, regno(p)));
 #endif
@@ -3028,9 +3028,7 @@ ngenregs(struct p2env *p2e)
 		ablock[i].r_onlist = &precolored;
 		ablock[i].r_class = GCLASS(i); /* XXX */
 		ablock[i].r_color = i;
-#ifdef PCC_DEBUG
 		ablock[i].nodnum = i;
-#endif
 	}
 
 ssagain:
