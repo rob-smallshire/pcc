@@ -631,6 +631,20 @@ struct AdjSet {
 	REGW *u, *v;
 } *edgehash[HASHSZ];
 
+/*
+ * Where the edges of a pair are.  The sum of the numbers would put many
+ * pairs in the same list.
+ */
+static struct AdjSet **
+edgeslot(REGW *u, REGW *v)
+{
+	unsigned int a = u->nodnum, b = v->nodnum, c;
+
+	if (a > b)
+		c = a, a = b, b = c;
+	return &edgehash[((a << 5) - a + b) & (HASHSZ-1)];
+}
+
 /* Check if a node pair is adjacent */
 static int
 adjSet(REGW *u, REGW *v)
@@ -653,7 +667,7 @@ adjSet(REGW *u, REGW *v)
 		}
 	}
 
-	w = edgehash[(u->nodnum+v->nodnum)& (HASHSZ-1)];
+	w = *edgeslot(u, v);
 
 	for (; w; w = w->next) {
 		if ((u == w->u && v == w->v) || (u == w->v && v == w->u))
@@ -666,18 +680,17 @@ adjSet(REGW *u, REGW *v)
 static int
 adjSetadd(REGW *u, REGW *v)
 {
-	struct AdjSet *w;
-	int x;
+	struct AdjSet *w, **ww;
 
-	x = (u->nodnum+v->nodnum)& (HASHSZ-1);
-	for (w = edgehash[x]; w; w = w->next)
+	ww = edgeslot(u, v);
+	for (w = *ww; w; w = w->next)
 		if ((u == w->u && v == w->v) || (u == w->v && v == w->u))
 			return 1;
 
 	w = rndalloc(sizeof(struct AdjSet));
 	w->u = u, w->v = v;
-	w->next = edgehash[x];
-	edgehash[x] = w;
+	w->next = *ww;
+	*ww = w;
 	return 0;
 }
 
@@ -1591,7 +1604,7 @@ deledge(REGW *u, REGW *v)
 	if (ONLIST(v) == &precolored || ONLIST(u) == &precolored)
 		return; /* registers can be assigned */
 
-	ww = &edgehash[(u->nodnum+v->nodnum)& (HASHSZ-1)];
+	ww = edgeslot(u, v);
 
 	if (*ww == NULL)
 		return; /* no edges */
