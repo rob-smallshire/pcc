@@ -309,7 +309,7 @@ main(int argc, char *argv[])
 		}
 	}
 #if defined(TARGET_PRESCAN) && !defined(PASS2)
-	target_prescan(stdin);
+	target_prescan();
 #endif
 	if (argc > 1 && strcmp(argv[1], "-") != 0) {
 		if (freopen(argv[1], "w", stdout) == NULL) {

@@ -282,7 +282,7 @@ int isnear(struct symtab *);
 int nearflags(struct symtab *);
 #define	TARGET_FTNFLAGS(sp)	nearflags(sp)
 #define	TARGET_PRESCAN
-void target_prescan();
+void target_prescan(void);
 #endif
 #define	IF_NEAR		0400		/* and above it the words to remove */
 #define	NEARWORDS(f)	((f) >> 9)

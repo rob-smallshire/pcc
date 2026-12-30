@@ -27,6 +27,23 @@
 # include "pass1.h"
 
 #ifndef LANG_CXX
+/*
+ * Whether a function has an attribute that needs the usual call.
+ * This comes before sap is redefined below.
+ */
+static int
+farattr(struct symtab *sp)
+{
+#ifdef GCC_COMPAT
+	return attr_find(sp->sap, GCC_ATYP_STDCALL) != NULL ||
+	    attr_find(sp->sap, GCC_ATYP_NOSAVED) != NULL ||
+	    attr_find(sp->sap, GCC_ATYP_CONSTRUCTOR) != NULL ||
+	    attr_find(sp->sap, GCC_ATYP_DESTRUCTOR) != NULL;
+#else
+	return 0;
+#endif
+}
+
 #define NODE P1ND
 #define talloc p1alloc
 #define tfree p1tfree
@@ -94,8 +111,9 @@ extuse(struct symtab *sp)
 static unsigned char *namebits;
 
 void
-target_prescan(FILE *fp)
+target_prescan(void)
 {
+	FILE *fp = stdin;
 	unsigned int h;
 	int c;
 
@@ -142,13 +160,7 @@ isnear(struct symtab *sp)
 		    sp->slevel == 0 && ISFTN(sp->stype) && sp->sdf != NULL &&
 		    sp->sdf->dlst != 0 && pr_argwords(sp->sdf->dlst) >= 0 &&
 		    (namebits[h % NAMEBITS / 8] & 1 << h % 8) == 0 &&
-#ifdef GCC_COMPAT
-		    attr_find(sp->sap, GCC_ATYP_STDCALL) == NULL &&
-		    attr_find(sp->sap, GCC_ATYP_NOSAVED) == NULL &&
-		    attr_find(sp->sap, GCC_ATYP_CONSTRUCTOR) == NULL &&
-		    attr_find(sp->sap, GCC_ATYP_DESTRUCTOR) == NULL &&
-#endif
-		    sp->sname[0] != 0 ? STARGET1 : STARGET2;
+		    !farattr(sp) && sp->sname[0] != 0 ? STARGET1 : STARGET2;
 	}
 	return (sp->sflags & STARGET1) != 0;
 }
