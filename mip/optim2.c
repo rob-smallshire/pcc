@@ -113,6 +113,148 @@ void LiveDead(struct p2env* p2e, int what, unsigned int variable) ;
 void printflowdiagram(struct p2env *, char *);
 #endif
 
+/*
+ * A temporary that is set once and used once, in the next statement, is
+ * put there instead.  Inline functions leave many of them, and the result
+ * of a comparison can then be branched on as it is.
+ */
+#define	MAXFWD	40		/* no larger trees than this */
+static int *fwduses, *fwdsets, fwdlow, fwdhigh;
+
+static void
+fwdcount(NODE *p, void *arg)
+{
+	NODE *l;
+
+	if (p->n_op == TEMP && regno(p) >= fwdlow && regno(p) < fwdhigh)
+		fwduses[regno(p) - fwdlow] += arg != NULL ? 2 : 1;
+	if (p->n_op == ASSIGN || p->n_op == ADDROF || asgop(p->n_op)) {
+		l = p->n_left;
+		if (l->n_op != TEMP || regno(l) < fwdlow || regno(l) >= fwdhigh)
+			return;
+		fwdsets[regno(l) - fwdlow]++;
+		if (p->n_op == ASSIGN)
+			fwduses[regno(l) - fwdlow]--;
+		else
+			fwdsets[regno(l) - fwdlow]++;	/* never moved */
+	}
+}
+
+/*
+ * Whether evaluating p does nothing else.  Counts the nodes too.
+ */
+static int
+fwdpure(NODE *p, int *nodes)
+{
+	int o = p->n_op;
+
+	++*nodes;
+	if (o == ASSIGN || asgop(o) || callop(o) || o == STASG || o == XASM ||
+	    o == STARG || o == FORCE || o == GOTO ||
+	    o == CBRANCH || o == SWITCH || o == ADDROF || ISVOL(p->n_qual))
+		return 0;
+	if (optype(o) == BITYPE && !fwdpure(p->n_right, nodes))
+		return 0;
+	return optype(o) == LTYPE || fwdpure(p->n_left, nodes);
+}
+
+/*
+ * Whether the arguments of a call are simple.
+ */
+static int
+fwdargs(NODE *p, int *nodes)
+{
+	for (; p->n_op == CM; p = p->n_left)
+		if (p->n_right->n_op != FUNARG ||
+		    !fwdpure(p->n_right->n_left, nodes))
+			return 0;
+	return p->n_op == FUNARG && fwdpure(p->n_left, nodes);
+}
+
+static NODE *
+fwdfind(NODE *p, int t)
+{
+	NODE *q;
+
+	if (p->n_op == TEMP && regno(p) == t)
+		return p;
+	if (optype(p->n_op) == BITYPE && (q = fwdfind(p->n_right, t)) != NULL)
+		return q;
+	return optype(p->n_op) == LTYPE ? NULL : fwdfind(p->n_left, t);
+}
+
+/*
+ * Return where the value of temporary t can be put in the statement p, or
+ * NULL if something would then happen in another order.
+ */
+static NODE *
+fwdplace(NODE *p, int t, int *nodes)
+{
+	NODE *q;
+
+	switch (p->n_op) {
+	case CBRANCH:
+	case FORCE:
+		return fwdpure(p->n_left, nodes) ? fwdfind(p->n_left, t) : NULL;
+	case ASSIGN:
+		if (!fwdpure(p->n_left, nodes))
+			return NULL;
+		q = p->n_right;
+		if (q->n_op == CALL)
+			return fwdpure(q->n_left, nodes) &&
+			    fwdargs(q->n_right, nodes) ?
+			    fwdfind(q->n_right, t) : NULL;
+		return fwdpure(q, nodes) ? fwdfind(p, t) : NULL;
+	case CALL:
+		return fwdpure(p->n_left, nodes) && fwdargs(p->n_right, nodes) ?
+		    fwdfind(p->n_right, t) : NULL;
+	}
+	return NULL;
+}
+
+static void
+forward(struct p2env *p2e)
+{
+	struct interpass *ip, *next;
+	NODE *p, *q;
+	int n, t, nodes;
+
+	fwdlow = p2e->ipp->ip_tmpnum;
+	fwdhigh = p2e->epp->ip_tmpnum;
+	if ((n = fwdhigh - fwdlow) <= 0)
+		return;
+	fwduses = tmpcalloc(n * sizeof(int));
+	fwdsets = tmpcalloc(n * sizeof(int));
+	DLIST_FOREACH(ip, &p2e->ipole, qelem)
+		if (ip->type == IP_NODE)
+			walkf(ip->ip_node, fwdcount,
+			    ip->ip_node->n_op == XASM ? &n : NULL);
+
+	for (ip = DLIST_NEXT(&p2e->ipole, qelem); ip != &p2e->ipole; ip = next) {
+		next = DLIST_NEXT(ip, qelem);
+		if (ip->type != IP_NODE || next->type != IP_NODE)
+			continue;
+		p = ip->ip_node;
+		if (p->n_op != ASSIGN || p->n_left->n_op != TEMP)
+			continue;
+		t = regno(p->n_left);
+		if (t < fwdlow || t >= fwdhigh || fwduses[t - fwdlow] != 1 ||
+		    fwdsets[t - fwdlow] != 1 ||
+		    p->n_left->n_type != p->n_right->n_type)
+			continue;
+		nodes = 0;
+		if (!fwdpure(p->n_right, &nodes) ||
+		    (q = fwdplace(next->ip_node, t, &nodes)) == NULL ||
+		    nodes > MAXFWD || q->n_type != p->n_left->n_type)
+			continue;
+		nfree(p->n_left);
+		*q = *p->n_right;
+		nfree(p->n_right);
+		nfree(p);
+		DLIST_REMOVE(ip, qelem);
+	}
+}
+
 void
 optimize(struct p2env *p2e)
 {
@@ -127,6 +269,8 @@ optimize(struct p2env *p2e)
 		tailmerge = 1;
 		deljumps(p2e); /* Delete redundant jumps and dead code */
 		tailmerge = 0;
+		if (xtemps)
+			forward(p2e);
 	}
 
 	if (xssa)
