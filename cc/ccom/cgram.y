@@ -1897,6 +1897,17 @@ fundef(P1ND *tp, P1ND *p)
 	if (class == STATIC && oclass == EXTERN)
 		werror("%s was first declared extern, then static", s->sname);
 
+#ifdef TARGET_AUTOINLINE
+	if (fun_inline == 0 && class == STATIC) {
+		/* the class is that of the symbol only after defid() */
+		int sc = s->sclass;
+
+		s->sclass = STATIC;
+		if ((fun_inline = TARGET_AUTOINLINE(s)))
+			s->sflags |= SINLINE;	/* and so has each use */
+		s->sclass = sc;
+	}
+#endif
 	if (fun_inline) {
 		/* special syntax for inline functions */
 		if (! strcmp(s->sname,"main")) 
@@ -2252,6 +2263,11 @@ eve(P1ND *p)
 	case NAME:
 		sp = lookup((char *)p->n_sp,
 		    attr_find(p->n_ap, ATTR_P1LABELS) ? SLBLNAME|STEMP : 0);
+#ifdef TARGET_AUTOINLINE
+		if (ISFTN(sp->stype) && (sp->sflags & SINLINE) == 0 &&
+		    TARGET_AUTOINLINE(sp))
+			sp->sflags |= SINLINE;
+#endif
 		if (sp->sflags & SINLINE)
 			inline_ref(sp);
 		r = nametree(sp);
@@ -2390,6 +2406,12 @@ eve(P1ND *p)
 				defid(p1, EXTERN);
 			}
 			p1nfree(p1);
+#ifdef TARGET_AUTOINLINE
+			if (ISFTN(sp->stype) &&
+			    (sp->sflags & SINLINE) == 0 &&
+			    TARGET_AUTOINLINE(sp))
+				sp->sflags |= SINLINE;
+#endif
 #ifdef GCC_COMPAT
 			if (attr_find(sp->sap, GCC_ATYP_DEPRECATED))
 				warner(Wdeprecated_declarations, sp->sname);

@@ -127,12 +127,51 @@ marked(unsigned int h, int mark)
 	return 1;
 }
 
+/*
+ * Small static functions, by the hashes of their names, are taken for inline
+ * ones: a call costs as much as some 15 instructions.
+ */
+#ifndef SMALLBODY
+#define	SMALLBODY	40	/* tokens */
+#endif
+static unsigned int *smallftn;
+static int nsmall;
+
+static void
+addsmall(unsigned int h)
+{
+	if (nsmall % 32 == 0)
+		smallftn = xrealloc(smallftn,
+		    (nsmall + 32) * sizeof(unsigned int));
+	smallftn[nsmall++] = h;
+}
+
+/*
+ * What keeps a function from being inline, in its declaration or its body.
+ */
+static int
+notsmall(char *s)
+{
+	static char *words[] = { "inline", "__inline", "__inline__",
+	    "__attribute__", "__attribute", "asm", "__asm", "__asm__", "goto",
+	    "switch", "setjmp", "_setjmp", "volatile", "__volatile__",
+	    "__label__", NULL };
+	int i;
+
+	for (i = 0; words[i]; i++)
+		if (strcmp(words[i], s) == 0)
+			return 1;
+	return 0;
+}
+
 void
 target_prescan(void)
 {
 	FILE *fp = stdin;
-	unsigned int h;
-	int c;
+	unsigned int h, name = 0;	/* of the function */
+	int c, n, quote = 0, braces = 0, parens = 0, isstatic = 0, big = 0;
+	int tokens = 0;
+	char word[16];
 
 	if (fseek(fp, 0L, SEEK_SET) != 0)
 		return;		/* not a file */
@@ -143,22 +182,90 @@ target_prescan(void)
 			while ((c >= '0' && c <= '9') || c == '_' ||
 			    ((c | 32) >= 'a' && (c | 32) <= 'z'))
 				c = getc(fp);
+			tokens++;
 			continue;
 		}
 		if (c != '_' && ((c | 32) < 'a' || (c | 32) > 'z')) {
+			if (c <= ' ')
+				;
+			else if (c == '\\')
+				(void)getc(fp);
+			else if (quote) {
+				if (c == quote)
+					quote = 0;
+			} else if (c == '"' || c == '\'')
+				quote = c, tokens++;
+			else if (c == '#') {	/* the name of a file */
+				while ((c = getc(fp)) != '\n' && c != EOF)
+					;
+				continue;
+			} else if (c == '(')
+				parens++, tokens++;
+			else if (c == ')')
+				parens--;
+			else if (c == '{') {
+				if (braces++ == 0)
+					tokens = 0;
+			} else if ((c == '}' && --braces == 0) ||
+			    (c == ';' && braces == 0)) {
+				if (c == '}' && name && isstatic && !big &&
+				    tokens <= SMALLBODY)
+					addsmall(name);
+				name = isstatic = big = parens = 0;
+			} else if (c == '=' && braces == 0)
+				big = 1;	/* not a function */
+			else
+				tokens++;
 			c = getc(fp);
 			continue;
 		}
-		for (h = 0; (c >= '0' && c <= '9') || c == '_' ||
-		    ((c | 32) >= 'a' && (c | 32) <= 'z'); c = getc(fp))
+		for (h = n = 0; (c >= '0' && c <= '9') || c == '_' ||
+		    ((c | 32) >= 'a' && (c | 32) <= 'z'); c = getc(fp)) {
 			h = h * 33 + c;
+			if (n < (int)sizeof(word) - 1)
+				word[n++] = c;
+		}
+		word[n] = 0;
 		while (c == ' ' || c == '\t' || c == '\n' || c == '\r')
 			c = getc(fp);
 		if (c != '(')
 			marked(h, 1);
+		if (quote)
+			continue;
+		tokens++;
+		if (strcmp(word, "static") == 0) {
+			if (braces)
+				big = 1;
+			else
+				isstatic = 1;
+		} else if (notsmall(word))
+			big = 1;
+		else if (c == '(' && braces == 0 && parens == 0 && name == 0)
+			name = h;
 	}
 	clearerr(fp);
 	rewind(fp);
+}
+
+/*
+ * Whether to take the function for an inline one.
+ */
+int
+autoinline(struct symtab *sp)
+{
+	unsigned int h = 0;
+	char *s;
+	int i;
+
+	if (!xinline || !xtemps || sp->slevel != 0 ||
+	    (sp->sclass != STATIC && sp->sclass != USTATIC))
+		return 0;
+	for (s = sp->sname; *s; s++)
+		h = h * 33 + (*s & 255);
+	for (i = 0; i < nsmall; i++)
+		if (smallftn[i] == h)
+			return 1;
+	return 0;
 }
 
 /*
@@ -173,7 +280,8 @@ isnear(struct symtab *sp)
 	if ((sp->sflags & (STARGET1|STARGET2)) == 0) {
 		for (s = sp->sname; *s; s++)
 			h = h * 33 + (*s & 255);
-		sp->sflags |= namebits != NULL && sp->sclass == STATIC &&
+		sp->sflags |= namebits != NULL &&
+		    (sp->sclass == STATIC || sp->sclass == USTATIC) &&
 		    sp->slevel == 0 && ISFTN(sp->stype) && sp->sdf != NULL &&
 		    sp->sdf->dlst != 0 && pr_argwords(sp->sdf->dlst) >= 0 &&
 		    !marked(h, 0) &&
