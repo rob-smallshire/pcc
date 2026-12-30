@@ -2688,6 +2688,14 @@ down:		switch (optype(p->n_op)) {
 	}
 
 	RDEBUG(("Node %d (%p) to store\n", ASGNUM(w), p));
+	/* the address of what x points to is x: split that, not what's there */
+	if (p->n_op == ADDROF && p->n_left->n_op == UMUL) {
+		l = p->n_left;
+		*p = *l->n_left;
+		nfree(l->n_left);
+		nfree(l);
+	}
+
 	/* ensure that both left and right are addressable */
 	if (!regcanaddr(p) && !callop(p->n_op)) {
 		/* this is neither leaf nor addressable */
