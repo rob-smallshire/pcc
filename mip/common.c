@@ -199,7 +199,7 @@ struct Warning Warnings[] = {
 		"implicit-int", 0, 0,
 		"return type defaults to `int'",
 	}, {
-		"implicit-function-declaration", 0, 0,
+		"implicit-function-declaration", 1, 0,
 		"implicit declaration of function '%s'"
 	}, {
 		"shadow", 0, 0,
