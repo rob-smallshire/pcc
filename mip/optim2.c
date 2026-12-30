@@ -252,6 +252,7 @@ forward(struct p2env *p2e)
 		nfree(p->n_right);
 		nfree(p);
 		DLIST_REMOVE(ip, qelem);
+		canon(next->ip_node);	/* now that it's another tree */
 	}
 }
 
