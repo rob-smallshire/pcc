@@ -1696,6 +1696,32 @@ argsathome(struct interpass *ipole)
 			tfree(arguses[i].load->ip_node);
 }
 
+/*
+ * A call through a pointer relies on the function to keep R4 to R7.  Warn if
+ * the address is taken of one that was declared not to.
+ */
+static void
+warnaddress(NODE *p, int called)
+{
+#ifdef GCC_COMPAT
+	struct attr *ap;
+	char *s;
+
+	if (p->n_op == ICON && !called && p->n_name[0] != '\0' &&
+	    (ap = attr_find(p->n_ap, GCC_ATYP_NOSAVED)) != NULL &&
+	    ap->sz > 0 && ap->iarg(0)) {
+		for (s = p->n_name; *s == '_' || ISMARK(*s); s++)
+			;
+		werror("%s may change R4 to R7, so don't call it through a "
+		    "pointer", s);
+	}
+	if (optype(p->n_op) == BITYPE)
+		warnaddress(p->n_right, 0);
+	if (optype(p->n_op) != LTYPE)
+		warnaddress(p->n_left, callop(p->n_op));
+#endif
+}
+
 void
 myreader(struct interpass *ipole)
 {
@@ -1707,6 +1733,10 @@ myreader(struct interpass *ipole)
 			nnodes += strlen(ip->ip_asm);
 		if (ip->type != IP_NODE)
 			continue;
+		if (xkeepregs == 1) {
+			lineno = ip->lineno;
+			warnaddress(ip->ip_node, 0);
+		}
 		walkf(ip->ip_node, fixcalls, 0);
 		walkf(ip->ip_node, floatorder, 0);
 		walkf(ip->ip_node, improve, 0);

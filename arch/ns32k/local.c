@@ -46,21 +46,39 @@ markcallee(P1ND *p)
 		return;
 	if (attr_find(sp->sap, GCC_ATYP_STDCALL))
 		p->n_ap = attr_add(p->n_ap, attr_new(GCC_ATYP_STDCALL, 0));
-	if (attr_find(sp->sap, GCC_ATYP_NOSAVED)
+	if (attr_find(sp->sap, GCC_ATYP_NOSAVED)) {
+		/* and warnaddress() can tell that this was declared */
+		struct attr *ap = attr_new(GCC_ATYP_NOSAVED, 1);
+
+		ap->iarg(0) = 1;
+		p->n_ap = attr_add(p->n_ap, ap);
 #ifndef LANG_CXX
 	    /*
 	     * Without a prototype it may be anything, such as a function of
 	     * Acorn's library, unless it is defined here.
 	     */
-	    || (sp->sclass == EXTERN && (sp->sdf == NULL ||
-	    sp->sdf->dlst == 0))
-#endif
-	    )
+	} else if (sp->sclass == EXTERN && (sp->sdf == NULL ||
+	    sp->sdf->dlst == 0)) {
 		p->n_ap = attr_add(p->n_ap, attr_new(GCC_ATYP_NOSAVED, 0));
+#endif
+	}
 #endif
 }
 
 #ifndef LANG_CXX
+/*
+ * Whether a function was declared to keep no registers.
+ */
+static int
+losesregs(struct symtab *sp)
+{
+#ifdef GCC_COMPAT
+	return attr_find(sp->sap, GCC_ATYP_NOSAVED) != NULL;
+#else
+	return 0;
+#endif
+}
+
 #define	NODE P1ND
 #define	nfree p1nfree
 #define	fwalk p1fwalk
@@ -361,6 +379,11 @@ ninval(CONSZ off, int fsz, NODE *p)
 		if (ISFTN(sp->stype)) {
 			if (isnear(sp))
 				cerror("address of %s", sp->sname);
+#ifndef LANG_CXX
+			if (xkeepregs == 1 && losesregs(sp))
+				werror("%s may change R4 to R7, so don't call "
+				    "it through a pointer", sp->sname);
+#endif
 			printf(PRTPREF "\t.descriptor %s\n", getexname(sp));
 			return 1;
 		}
