@@ -1242,9 +1242,12 @@ improve(NODE *p, void *arg)
 			c = convalue(l->n_right);
 			setlval(l->n_right, t <= UCHAR ? (signed char)c :
 			    (short)c);
-		} else
+			/* signed, so that -2 stays a quick operand */
+			l->n_right->n_type = t <= UCHAR ? CHAR : SHORT;
+		} else {
 			l->n_right = nfree(l->n_right);
-		l->n_right->n_type = t;
+			l->n_right->n_type = t;
+		}
 		break;
 
 	case SCONV:
