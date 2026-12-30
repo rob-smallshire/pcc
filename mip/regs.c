@@ -168,6 +168,8 @@ static int tempmin, tempmax, basetemp, xbits;
  * XXX - should be a bitfield!
  */
 static int *nsavregs, *ndontregs;
+static unsigned int *weights;	/* of the long-lived temporaries */
+static int nweights, *lblplace;
 
 /*
  * Return the REGW struct for a temporary.
@@ -2095,6 +2097,9 @@ Combine(REGW *u, REGW *v)
 	}
 	PUSHWLIST(v, coalescedNodes);
 	ALIAS(v) = u;
+	if (v >= &nblock[basetemp] && v < &nblock[basetemp + nweights] &&
+	    u >= &nblock[basetemp] && u < &nblock[basetemp + nweights])
+		weights[u - &nblock[basetemp]] += weights[v - &nblock[basetemp]];
 #ifdef PCC_DEBUG
 	if (r2debug) { 
 		printf("adjlist(%d): ", ASGNUM(v));
@@ -2317,6 +2322,7 @@ static void
 SelectSpill(void)
 {
 	REGW *w;
+	int i;
 
 	RDEBUG(("SelectSpill\n"));
 #ifdef PCC_DEBUG
@@ -2333,13 +2339,24 @@ SelectSpill(void)
 
 	RRDEBUG(("SelectSpill: trying longrange\n"));
 	if (w == &spillWorklist) {
-		/* try to find another long-range variable */
+		/* try to find another long-range variable, the cheapest */
+		REGW *best = NULL;
+		unsigned int c, d, bestc = 0, bestd = 1;
+
 		DLIST_FOREACH(w, &spillWorklist, link) {
 			if (innotspill(w - nblock))
 				continue;
-			if (w >= &nblock[tempmin] && w < &nblock[tempmax])
-				break;
+			if (w < &nblock[tempmin] || w >= &nblock[tempmax])
+				continue;
+			c = w < &nblock[basetemp + nweights] ?
+			    weights[w - &nblock[basetemp]] : 0;
+			for (d = 1, i = 1; i < NUMCLASS+1; i++)
+				d += NCLASS(w, i);
+			if (best == NULL || c * bestd < bestc * d)
+				best = w, bestc = c, bestd = d;
 		}
+		if (best != NULL)
+			w = best;
 	}
 
 	if (w == &spillWorklist) {
@@ -2366,6 +2383,70 @@ SelectSpill(void)
 	RDEBUG(("Freezing node %d\n", ASGNUM(w)));
 #endif
 	FreezeMoves(w);
+}
+
+/*
+ * Count how often each long-lived temporary is used, and more for uses in
+ * loops.  A loop is what is between a label and the last jump back to it.
+ */
+#define	LOOPNEST	3
+static void
+addweight(NODE *p, void *arg)
+{
+	int n;
+
+	if (p->n_op == TEMP && (n = regno(p) - basetemp) >= 0 && n < nweights)
+		weights[n] += *(unsigned int *)arg;
+}
+
+static void
+setweights(struct p2env *p2e)
+{
+	struct interpass *ip;
+	int low = p2e->ipp->ip_lblnum, n = p2e->epp->ip_lblnum - low;
+	int ends[LOOPNEST], i, l, pos;
+	unsigned int w;
+	NODE *p;
+
+	memset(weights, 0, nweights * sizeof(*weights));
+	memset(lblplace, 0, 2 * n * sizeof(int));
+	pos = 0;
+	DLIST_FOREACH(ip, &p2e->ipole, qelem) {
+		pos++;
+		if (ip->type == IP_DEFLAB && (l = ip->ip_lbl - low) >= 0 &&
+		    l < n)
+			lblplace[l] = pos;
+		if (ip->type != IP_NODE)
+			continue;
+		p = ip->ip_node;
+		p = p->n_op == GOTO ? p->n_left :
+		    p->n_op == CBRANCH ? p->n_right : NULL;
+		if (p == NULL || p->n_op != ICON)
+			continue;
+		l = (int)getlval(p) - low;
+		if (l >= 0 && l < n && lblplace[l])
+			lblplace[l + n] = pos;	/* a jump back */
+	}
+
+	for (i = 0; i < LOOPNEST; i++)
+		ends[i] = 0;
+	pos = 0;
+	DLIST_FOREACH(ip, &p2e->ipole, qelem) {
+		pos++;
+		if (ip->type == IP_DEFLAB && (l = ip->ip_lbl - low) >= 0 &&
+		    l < n && lblplace[l + n])
+			for (i = 0; i < LOOPNEST; i++)
+				if (ends[i] < pos) {
+					ends[i] = lblplace[l + n];
+					break;
+				}
+		if (ip->type != IP_NODE)
+			continue;
+		for (w = 1, i = 0; i < LOOPNEST; i++)
+			if (ends[i] >= pos)
+				w *= 8;
+		walkf(ip->ip_node, addweight, &w);
+	}
 }
 
 /*
@@ -3110,8 +3191,14 @@ ssagain:
 #endif
 
 
+	nweights = tempmax - basetemp;
+	weights = tmpalloc((nweights + 1) * sizeof(*weights));
+	lblplace = tmpalloc((2 * (p2e->epp->ip_lblnum - p2e->ipp->ip_lblnum) +
+	    1) * sizeof(int));
+
 recalc:
 onlyperm: /* XXX - should not have to redo all */
+	setweights(p2e);
 	memset(edgehash, 0, sizeof(edgehash));
 	rndcur = NULL;
 	DLIST_INIT(&lunused, link);
