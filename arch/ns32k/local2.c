@@ -883,6 +883,17 @@ adrput(FILE *io, NODE *p)
 			fprintf(io, "(%s)", rnames[frameless && r == FPREG ? STKREG : r]);
 		return;
 
+	case ADDROF:		/* SADDRESS */
+		adrput(io, p->n_left);
+		return;
+
+	case PLUS:
+	case MINUS:
+		fprintf(io, "%d(%s)", (int)(p->n_op == PLUS ?
+		    getlval(p->n_right) : -getlval(p->n_right)),
+		    rnames[p->n_left->n_rval]);
+		return;
+
 	case ICON:
 		/* addressable value of the constant */
 		conput(io, p);
@@ -1171,6 +1182,23 @@ within(int v, TWORD t)
 }
 
 /*
+ * Is it a variable of t's size that was made an INT?
+ */
+static int
+same_size(NODE *p, TWORD t)
+{
+	int o;
+
+	if (p->n_op != SCONV || tlen(p) != 4 || ISFP(p->n_type))
+		return 0;
+	p = p->n_left;
+	o = p->n_op;
+	return p->n_type >= CHAR && p->n_type <= USHORT &&
+	    (p->n_type <= UCHAR) == (t <= UCHAR) &&
+	    (o == TEMP || o == REG || o == NAME || o == OREG || o == UMUL);
+}
+
+/*
  * Make trees that suit the instructions.  This is before registers are
  * assigned.
  */
@@ -1193,6 +1221,32 @@ improve(NODE *p, void *arg)
 	}
 
 	switch (p->n_op) {
+	case ASSIGN:
+		/* a short sum needs no more than the short operands */
+		t = p->n_left->n_type;
+		r = p->n_right;
+		if (t < CHAR || t > USHORT || r->n_op != SCONV ||
+		    r->n_type != t)
+			break;
+		l = r->n_left;
+		if ((l->n_op != PLUS && l->n_op != MINUS && l->n_op != AND &&
+		    l->n_op != OR && l->n_op != ER) || tlen(l) != 4 ||
+		    !same_size(l->n_left, t) ||
+		    (!constant(l->n_right) && !same_size(l->n_right, t)))
+			break;
+		p->n_right = nfree(r);
+		l->n_type = t;
+		l->n_left = nfree(l->n_left);
+		l->n_left->n_type = t;
+		if (constant(l->n_right)) {
+			c = convalue(l->n_right);
+			setlval(l->n_right, t <= UCHAR ? (signed char)c :
+			    (short)c);
+		} else
+			l->n_right = nfree(l->n_right);
+		l->n_right->n_type = t;
+		break;
+
 	case SCONV:
 		/* The same bits: not a copy.  Some operators need their type. */
 		l = p->n_left;
@@ -1456,6 +1510,8 @@ lastcall(NODE *p)
 int
 special(NODE *p, int shape)
 {
+	NODE *l;
+
 	switch (shape) {
 	case SQUICK:
 		return isquick(p) ? SRDIR : SRNOPE;
@@ -1488,6 +1544,17 @@ special(NODE *p, int shape)
 	case SFACTOR:
 		return p->n_op == ICON && p->n_name[0] == '\0' &&
 		    factor(NULL, convalue(p), MULSTEPS) ? SRDIR : SRNOPE;
+	case SADDRESS:
+		l = p->n_left;
+		if (p->n_op == ADDROF)
+			return l->n_op == NAME && !ISMARK(l->n_name[0]) ?
+			    SRDIR : SRNOPE;
+		return (p->n_op == PLUS || p->n_op == MINUS) &&
+		    tlen(p) == 4 && isreg(l) && tlen(l) == 4 &&
+		    p->n_right->n_op == ICON &&
+		    p->n_right->n_name[0] == '\0' &&
+		    notoff(0, 0, getlval(p->n_right), NULL) == 0 ?
+		    SRDIR : SRNOPE;
 	case SMQUICK:
 		if (p->n_op == ICON && p->n_name[0] == '\0' &&
 		    getlval(p) >= -7 && getlval(p) <= 8)

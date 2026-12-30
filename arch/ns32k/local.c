@@ -46,7 +46,16 @@ markcallee(P1ND *p)
 		return;
 	if (attr_find(sp->sap, GCC_ATYP_STDCALL))
 		p->n_ap = attr_add(p->n_ap, attr_new(GCC_ATYP_STDCALL, 0));
-	if (attr_find(sp->sap, GCC_ATYP_NOSAVED))
+	if (attr_find(sp->sap, GCC_ATYP_NOSAVED)
+#ifndef LANG_CXX
+	    /*
+	     * Without a prototype it may be anything, such as a function of
+	     * Acorn's library, unless it is defined here.
+	     */
+	    || (sp->sclass == EXTERN && (sp->sdf == NULL ||
+	    sp->sdf->dlst == 0))
+#endif
+	    )
 		p->n_ap = attr_add(p->n_ap, attr_new(GCC_ATYP_NOSAVED, 0));
 #endif
 }

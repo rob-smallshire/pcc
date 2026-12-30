@@ -86,6 +86,12 @@ strip(NODE *p, struct address *a)
 }
 
 static int
+issymbol(NODE *p)
+{
+	return p->n_op == ADDROF && p->n_left->n_op == NAME;
+}
+
+static int
 indexed(NODE *p, struct address *a)
 {
 	NODE *l, *r;
@@ -96,7 +102,7 @@ indexed(NODE *p, struct address *a)
 		return 0;
 	l = p->n_left;
 	r = p->n_right;
-	if (scaled(l) || (r->n_op == ADDROF && !scaled(r)))
+	if (scaled(l) || (issymbol(r) && !scaled(r)))
 		l = r, r = p->n_left;
 	if (tlen(l) != 4 || tlen(r) != 4)
 		return 0;
@@ -105,8 +111,7 @@ indexed(NODE *p, struct address *a)
 	l = strip(l, a);
 	if (isreg(r) && r->n_op == REG && regno(r) >= FP)
 		return 0;
-	if (l->n_op == ADDROF && (l->n_left->n_op != NAME ||
-	    ISMARK(l->n_left->n_name[0])))
+	if (issymbol(l) && ISMARK(l->n_left->n_name[0]))
 		return 0;
 	a->disp = (int)a->disp;
 	if (notoff(0, 0, a->disp, NULL))
@@ -169,7 +174,7 @@ offstar(NODE *p, int shape)
 		return; /* Is already OREG */
 
 	if (indexed(p, &a)) {
-		if (isreg(a.base) == 0 && a.base->n_op != ADDROF)
+		if (isreg(a.base) == 0 && !issymbol(a.base))
 			(void)geninsn(a.base, INAREG);
 		if (isreg(a.index) == 0)
 			(void)geninsn(a.index, INAREG);
@@ -207,7 +212,7 @@ myormake(NODE *q)
 
 	if (indexed(p, &a) == 0 || a.index->n_op != REG)
 		return;
-	if (a.base->n_op == ADDROF) {
+	if (issymbol(a.base)) {
 		name = a.base->n_left->n_name;
 		a.disp += getlval(a.base->n_left);
 	} else if (a.base->n_op == REG)

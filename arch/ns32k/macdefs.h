@@ -244,6 +244,7 @@ int COLORMAP(int c, int *r);
 #define SNEAR	(MAXSPECIAL+10)	/* displacement of one or two bytes */
 #define SFACTOR	(MAXSPECIAL+11)	/* multiply by it without MULD */
 #define SPOWER	(MAXSPECIAL+12)	/* a power of two to divide by */
+#define SADDRESS	(MAXSPECIAL+13)	/* what ADDR can give: a variable, or a register and a constant */
 
 /*
  * A function's address is not a plain address but a module descriptor,
