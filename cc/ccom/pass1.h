@@ -375,6 +375,7 @@ void inline_start(struct symtab *, int class);
 void inline_end(void);
 void inline_addarg(struct interpass *);
 void inline_ref(struct symtab *);
+int hiddenftn(char *, int);
 void inline_prtout(void);
 void inline_args(struct symtab **, int);
 P1ND *inlinetree(struct symtab *, P1ND *, P1ND *);

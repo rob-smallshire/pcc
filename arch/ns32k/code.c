@@ -292,6 +292,7 @@ autoinline(struct symtab *sp)
 
 /*
  * Whether the function sp is called with BSR.  Once told it must stay so.
+ * One that was called before its declaration was called with CXP.
  */
 int
 isnear(struct symtab *sp)
@@ -306,7 +307,7 @@ isnear(struct symtab *sp)
 		    (sp->sclass == STATIC || sp->sclass == USTATIC) &&
 		    sp->slevel == 0 && ISFTN(sp->stype) && sp->sdf != NULL &&
 		    sp->sdf->dlst != 0 && pr_argwords(sp->sdf->dlst) >= 0 &&
-		    !marked(h, 0) &&
+		    !marked(h, 0) && !hiddenftn(sp->sname, 0) &&
 		    !farattr(sp) && sp->sname[0] != 0 ? STARGET1 : STARGET2;
 	}
 	return (sp->sflags & STARGET1) != 0;

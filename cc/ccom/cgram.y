@@ -1717,6 +1717,8 @@ init_declarator(P1ND *tn, P1ND *p, int assign, P1ND *a, char *as)
 
 	if (fun_inline && ISFTN(p->n_type))
 		sp->sflags |= SINLINE;
+	if (blevel > 0 && ISFTN(p->n_type))
+		hiddenftn(sp->sname, 1);	/* declared in a function */
 
 	if (!ISFTN(p->n_type)) {
 		if (assign) {
@@ -1852,6 +1854,32 @@ listfw(P1ND *p, P1ND * (*f)(P1ND *))
 
 
 /*
+ * Remember the name of a function that is called without a declaration, or
+ * declared in another, or tell whether it was.  Its symbol is gone after the
+ * function that calls it.
+ */
+int
+hiddenftn(char *name, int add)
+{
+	static struct impname {
+		struct impname *next;
+		char *name;
+	} *names;
+	struct impname *w;
+
+	for (w = names; w; w = w->next)
+		if (strcmp(w->name, name) == 0)
+			return 1;
+	if (add) {
+		w = permalloc(sizeof(struct impname));
+		w->name = name;
+		w->next = names;
+		names = w;
+	}
+	return 0;
+}
+
+/*
  * Declare a function.
  */
 static void
@@ -1903,7 +1931,8 @@ fundef(P1ND *tp, P1ND *p)
 		int sc = s->sclass;
 
 		s->sclass = STATIC;
-		if ((fun_inline = TARGET_AUTOINLINE(s)))
+		if ((fun_inline = TARGET_AUTOINLINE(s)) &&
+		    (sc == STATIC || sc == USTATIC))
 			s->sflags |= SINLINE;	/* and so has each use */
 		s->sclass = sc;
 	}
@@ -1913,9 +1942,15 @@ fundef(P1ND *tp, P1ND *p)
 		if (! strcmp(s->sname,"main")) 
 			uerror("cannot inline main()");
 
-		if ((s->sclass == STATIC || s->sclass == USTATIC) &&
-		    (s->sflags & SINLINE) == 0)
-			inline_ref(s); /* may have been called before */
+		if (class == STATIC && (s->sflags & SINLINE) == 0) {
+			/* may have been called before */
+			int sc = s->sclass;
+
+			if (sc == SNULL && hiddenftn(s->sname, 0))
+				s->sclass = STATIC;
+			inline_ref(s);
+			s->sclass = sc;
+		}
 		s->sflags |= SINLINE;
 		inline_start(s, class);
 		if (class == EXTERN)
@@ -2404,6 +2439,7 @@ eve(P1ND *p)
 				p1->n_sp = sp;
 				p1->n_ap = NULL;
 				defid(p1, EXTERN);
+				hiddenftn(sp->sname, 1);
 			}
 			p1nfree(p1);
 #ifdef TARGET_AUTOINLINE
