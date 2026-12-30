@@ -2661,6 +2661,52 @@ wrualfld(P1ND *val, P1ND *d, TWORD t, TWORD ct, int off, int fsz)
 	return rn;
 }
 
+#if TARGET_ENDIAN == TARGET_LE
+/*
+ * A field that is a whole char or short in memory can be used as one.
+ * Return it as an lvalue, or NULL if it is something else.
+ */
+static P1ND *
+wholefld(P1ND *p)
+{
+	int fsz = UPKFSZ(p->n_rval), foff = UPKFOFF(p->n_rval);
+	P1ND *q;
+	TWORD t;
+
+	if (fsz == SZCHAR)
+		t = CHAR;
+	else if (fsz == SZSHORT)
+		t = SHORT;
+	else
+		return NULL;
+	if (foff % fsz != 0)
+		return NULL;
+#ifdef GCC_COMPAT
+	if (attr_find(p->n_ap, GCC_ATYP_PACKED))
+		return NULL;
+#endif
+	if (ISUNSIGNED(p->n_type))
+		t = ENUNSIGN(t);
+	q = buildtree(ADDROF, p->n_left, NULL);
+	q = makety(q, mkqtyp(PTR|t));
+	return buildtree(UMUL, buildtree(PLUS, q, bcon(foff / fsz)), NULL);
+}
+#else
+#define	wholefld(p)	NULL
+#endif
+
+/*
+ * Whether p may be evaluated twice: a variable, or a constant distance from
+ * one.
+ */
+static int
+plainaddr(P1ND *p)
+{
+	if ((p->n_op == PLUS || p->n_op == MINUS) && p->n_right->n_op == ICON)
+		p = p->n_left;
+	return p->n_op == TEMP || p->n_op == ICON || p->n_op == REG;
+}
+
 /*
  * Rewrite bitfield operations to shifts.
  */
@@ -2671,7 +2717,21 @@ rmfldops(P1ND *p)
 	P1ND *q, *r, *t1, *t2, *bt;
 	int fsz, foff;
 
-	if (p->n_op == FLD) {
+	if (p->n_op == FLD && (q = wholefld(p)) != NULL) {
+		if (p->n_type != q->n_type)
+			q = makety(q, mkqtyp(p->n_type));
+		p1nfree(p);
+		p = q;
+	} else if (p->n_op == ASSIGN && p->n_left->n_op == FLD &&
+	    (q = wholefld(p->n_left)) != NULL) {
+		t = p->n_type;
+		p1nfree(p->n_left);
+		q = buildtree(ASSIGN, q, makety(p->n_right, mkqtyp(q->n_type)));
+		if (t != q->n_type)
+			q = makety(q, mkqtyp(t));
+		p1nfree(p);
+		p = q;
+	} else if (p->n_op == FLD) {
 		/* Rewrite a field read operation */
 		fsz = UPKFSZ(p->n_rval);
 		foff = UPKFOFF(p->n_rval);
@@ -2738,7 +2798,8 @@ rmfldops(P1ND *p)
 		/* t2 is what we have to write (RHS of ASSIGN) */
 		/* bt is (eventually) something that must be written */
 
-		if (q->n_left->n_op == UMUL) {
+		if (q->n_left->n_op == UMUL &&
+		    !plainaddr(q->n_left->n_left)) {
 			/* LHS of assignment may have side effects */
 			q = q->n_left;
 			t1 = tempnode(0, q->n_left->n_type, 0, 0);
